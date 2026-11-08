@@ -1,8 +1,5 @@
 -- =====================================================================
--- 002_kurallar.sql  --  Is kurallari VERITABANINDA: fonksiyon, gorunum, tetikleyici
--- On kosul: 001_sema.sql          Calistirma: psql -d obs -f sql/002_kurallar.sql
--- Hata kodlari mesajin basinda gelir: DONEM_KAPALI, ONKOSUL_EKSIK, CAKISMA, AKTS_ASIMI,
---   YETKISIZ, GECERSIZ_GECIS, GEREKCE_ZORUNLU, AGIRLIK_TOPLAMI, ONKOSUL_DONGUSU ...
+-- 002_kurallar.sql -- Veritabani is kurallari: fonksiyon, gorunum, tetikleyici
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

@@ -1,17 +1,5 @@
 -- =====================================================================
--- 004_mezuniyet.sql -- "Mezuniyetime Ne Kaldi?" algoritmalari (veritabaninda)
--- On kosul: 001, 002, 003.      Calistirma: psql -d obs -f sql/004_mezuniyet.sql
---
--- fn_mezuniyet_denetim : gecilen dersleri gereksinim gruplarina ONCELIK SIRALI ACGOZLU
---                        (best-fit) eslestirir. Kesin cozum zor bir problem oldugundan gercek
---                        denetim sistemleri de sezgisel eslestirme kullanir.
---                        Bir grup cift_sayim=false ise sectigi dersler sonraki gruplarda SAYILMAZ.
---                        p_mufredat verilirse WHAT-IF: ogrencinin dersleri baska mufredata karsi denetlenir
---                        (derslerin ders_id ile eslestigi varsayilir; ders_denklik tablosu sonraki surum).
--- fn_mezuniyet_ozet    : toplam AKTS, GNO esigi ve gruplari tek satirda ozetler.
--- fn_ders_plani        : kalan zorunlu dersleri onkosul ve AKTS limitine gore donemlere dagitir
---                        (kritik yol onceligiyle acgozlu planlama).
--- fn_en_erken_mezuniyet: en az donem sayisi = onkosul grafinda en uzun yol; AKTS limitiyle gercek sayi.
+-- 004_mezuniyet.sql -- Mezuniyet denetimi, What-If ve ders planlama algoritmalari
 -- =====================================================================
 
 -- ---------------------------------------------------------------------

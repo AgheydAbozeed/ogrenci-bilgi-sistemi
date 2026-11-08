@@ -1,9 +1,5 @@
 -- =====================================================================
--- 003_ornek_veri.sql  --  ORNEK veri (gercek kisi/ders/yonetmelik degeri DEGILDIR)
--- On kosul: 001 ve 002.   Calistirma (superuser ile): psql -d obs -f sql/003_ornek_veri.sql
--- Harf notu katsayilari, AKTS limitleri vb. yalnizca ornektir; Firat Universitesi
--- yonetmeligindeki gercek degerlerle DEGISTIRIN.
--- Gecmis donem verisi toplu yukleme gibi tetikleyicisiz yuklenir (session_replication_role).
+-- 003_ornek_veri.sql -- Temel akademi, ders, donem ve ornek kayit verileri
 -- =====================================================================
 BEGIN;
 SET LOCAL session_replication_role = replica;
