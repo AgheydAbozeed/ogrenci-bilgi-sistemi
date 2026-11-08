@@ -1,12 +1,9 @@
 -- =====================================================================
--- 001_sema.sql  --  AI Destekli Ogrenci Bilgi Sistemi (SIS)
--- Tablolar, anahtarlar ve bildirimsel (declarative) butunluk kisitlari
--- PostgreSQL 16+   |   Calistirma:  psql -d obs -f sql/001_sema.sql
--- Not: Tablo/sutun adlari Turkce karaktersizdir. Yonetmelik degerleri
---      kodda degil parametre tablolarindadir (003 dosyasindaki degerler ORNEKTIR).
+-- 001_sema.sql -- Ogrenci Bilgi Sistemi (OBS)
+-- Tablolar, anahtarlar ve bildirimsel butunluk kisitlari
 -- =====================================================================
-
-CREATE EXTENSION IF NOT EXISTS btree_gist;  -- EXCLUDE kisitinda "=" ile aralik (&&) birlesimi icin
+CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- ---------------------------------------------------------------------
 -- 1) PARAMETRE TABLOLARI
@@ -54,7 +51,8 @@ CREATE TABLE mufredat (
   mufredat_id serial PRIMARY KEY,
   program_id  int      NOT NULL REFERENCES program(program_id) ON DELETE RESTRICT,
   giris_yili  smallint NOT NULL CHECK (giris_yili BETWEEN 1990 AND 2100),
-  UNIQUE (program_id, giris_yili)
+  UNIQUE (program_id, giris_yili),
+  UNIQUE (mufredat_id, program_id)
 );
 
 CREATE TABLE ders (
@@ -120,9 +118,10 @@ CREATE TABLE ogrenci (
   kisi_id     int PRIMARY KEY REFERENCES kisi(kisi_id) ON DELETE CASCADE,
   ogrenci_no  varchar(12) NOT NULL UNIQUE,
   program_id  int NOT NULL REFERENCES program(program_id),
-  mufredat_id int NOT NULL REFERENCES mufredat(mufredat_id),
+  mufredat_id int NOT NULL,
   giris_yili  smallint NOT NULL CHECK (giris_yili BETWEEN 1990 AND 2100),
-  durum       varchar(8) NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif','mezun','dondurdu','ayrildi'))
+  durum       varchar(8) NOT NULL DEFAULT 'aktif' CHECK (durum IN ('aktif','mezun','dondurdu','ayrildi')),
+  FOREIGN KEY (mufredat_id, program_id) REFERENCES mufredat(mufredat_id, program_id)
 );
 
 CREATE TABLE kisi_rol (                     -- danisman rolu iliskiden turer (danismanlik), burada yok
@@ -293,12 +292,40 @@ CREATE TABLE risk_tahmin (
 );
 
 -- ---------------------------------------------------------------------
--- 7) INDEKSLER (yabanci anahtar sutunlari ve sik sorgular)
+-- 7) VERI SOZLUGU ACIKLAMALARI (COMMENT ON TABLE / COLUMN)
 -- ---------------------------------------------------------------------
-CREATE INDEX ix_kayit_ogrenci     ON kayit (ogrenci_id, donem_id);
-CREATE INDEX ix_kayit_sube        ON kayit (sube_id);
-CREATE INDEX ix_sube_donem        ON sube (donem_id, ders_id);
-CREATE INDEX ix_not_bilesen       ON not_kaydi (bilesen_id);
-CREATE INDEX ix_risk_tahmin_ogr   ON risk_tahmin (ogrenci_id, donem_id);
-CREATE INDEX ix_denetim_tablo_pk  ON denetim_log (tablo, kayit_pk);
-CREATE INDEX ix_danismanlik_danis ON danismanlik (danisman_id);
+COMMENT ON TABLE harf_notu_aralik       IS 'Harf notlarinin taban puan, 4 luk katsayi ve gecme esiklerini tutar.';
+COMMENT ON TABLE akts_limit_kural       IS 'GNO araliklarina gore donemlik azami AKTS kredi sinirlarini tanimlar.';
+COMMENT ON TABLE parametre              IS 'Yonetmelik ve sistem calisma parametrelerini anahtar-deger olarak saklar.';
+COMMENT ON TABLE bolum                  IS 'Fakulte altindaki akademik bolum tanimlarini icerir.';
+COMMENT ON TABLE program                IS 'Bolumlere bagli lisans/onlisans diploma programlarini ve mezuniyet esiklerini tutar.';
+COMMENT ON TABLE mufredat               IS 'Programlarin giris yilina gore gecerli ders plani surumlerini tanimlar.';
+COMMENT ON TABLE ders                   IS 'Akademik ders katalogunu, AKTS kredisini ve teorik/uygulama saatlerini tutar.';
+COMMENT ON TABLE mufredat_ders          IS 'Bir mufredatta yer alan derslerin yariyil ve zorunlu/secmeli bilgisini esler.';
+COMMENT ON TABLE onkosul                IS 'Dersler arasindaki yonlu onkosul bagimliliklarini ve asgari gecme harfini tanimlar.';
+COMMENT ON TABLE gereksinim_grubu       IS 'Mezuniyet denetiminde kullanilan zorunlu ve secmeli ders havuzu kurallarini tutar.';
+COMMENT ON TABLE gereksinim_grubu_ders  IS 'Mezuniyet gereksinim gruplarina dahil edilen derslerin eslemesini tutar.';
+COMMENT ON TABLE kisi                   IS 'Ogrenci, ogretim uyesi ve idari personelin ortak kimlik ve iletisim kaydidir.';
+COMMENT ON TABLE ogretim_uyesi          IS 'Ders veren ve danismanlik yapan akademik personel alt tur tablosudur.';
+COMMENT ON TABLE ogrenci                IS 'Programa ve mufredata kayitli ogrenci alt tur tablosudur.';
+COMMENT ON TABLE kisi_rol               IS 'Kullanicilarin sistemdeki yetki rollerini (ogrenci, ogretim_uyesi, sekreter, yonetici) tutar.';
+COMMENT ON TABLE danismanlik            IS 'Ogrenci ile ogretim uyesi arasindaki tarih araligi cakismasiz danismanlik atamalarini tutar.';
+COMMENT ON TABLE donem                  IS 'Akademik yil, donem turu ve ders kayit / ekle-birak takvim pencerelerini tanimlar.';
+COMMENT ON TABLE sube                   IS 'Bir dersin belirli bir donemde acilan ve ogretim uyesi atanan subesini temsil eder.';
+COMMENT ON TABLE sube_saat              IS 'Subelerin haftalik ders programindaki gun ve saat dilimlerini tutar.';
+COMMENT ON TABLE kayit_gecis            IS 'Ders kaydi durum makinesinde izin verilen durum gecislerini tanimlar.';
+COMMENT ON TABLE kayit                  IS 'Ogrencinin bir donemde actigi ders subesi kaydini ve onay durumunu tutar.';
+COMMENT ON TABLE kayit_onay             IS 'Danismanin ders kaydi uzerindeki onay, ret ve duzeltme kararlarinin tarihcesini tutar.';
+COMMENT ON TABLE ogrenci_slot           IS 'Ogrencinin aktif donemdeki dolu ders saatlerini birincil anahtarla kilitleyerek cakismayi onler.';
+COMMENT ON TABLE degerlendirme_bileseni IS 'Bir subenin vize, final, odev gibi not bilesenlerini ve yuzde agirliklarini tanimlar.';
+COMMENT ON TABLE not_kaydi              IS 'Ogrencinin degerlendirme bilesenlerinden aldigi puanlari ve ilan durumunu tutar.';
+COMMENT ON TABLE kayit_sonuc            IS 'Agirlikli ortalamadan hesaplanan donem sonu harf notunu ve basari durumunu tutar.';
+COMMENT ON TABLE yoklama                IS 'Ders oturumu bazinda ogrenci devam kayitlarini tutar.';
+COMMENT ON TABLE denetim_log            IS 'Kritik tablolardaki degisiklikleri onceki satira bagli SHA-256 ozet zinciriyle saklar.';
+COMMENT ON TABLE belge                  IS 'Uretilen resmi transkript ve ogrenci belgelerinin SHA-256 dogrulama kodlarini tutar.';
+COMMENT ON TABLE model_surum            IS 'Akademik risk tahmin modelinin surum, katsayi ve degerlendirme metriklerini saklar.';
+COMMENT ON TABLE risk_tahmin            IS 'Ogrenci bazinda hesaplanan erken uyari risk skorlarini ve aciklanabilir faktorlerini tutar.';
+
+COMMENT ON COLUMN ogrenci.mufredat_id   IS 'Bilesik yabanci anahtarla ogrencinin kendi programina ait bir mufredat olmasi zorunludur.';
+COMMENT ON COLUMN kayit.durum           IS 'Durum makinesi: sepet, onay_bekliyor, onayli, reddedildi veya birakti.';
+COMMENT ON COLUMN denetim_log.hash      IS 'Onceki satir ozeti ve mevcut JSONB verisinden uretilen SHA-256 butunluk ozeti.';
