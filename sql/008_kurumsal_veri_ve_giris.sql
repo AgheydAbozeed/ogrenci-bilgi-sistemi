@@ -1,11 +1,6 @@
 -- =====================================================================
 -- 008_kurumsal_veri_ve_giris.sql
--- 1) Kisi tablosuna kullanici_no (5 haneli) ve sifre ('123456') ekler
--- 2) 3 Bolum (1: Bilgisayar, 2: Yazilim, 3: Yapay Zeka), zengin dersler,
---    akademisyenler (10101..10201, 10001, 10000) ve her yil icin 5'er
---    ogrenci (23101..23305, 24101..24305, 25101..25305) tanimlar.
--- 3) Her ogrencinin giris yilindan itibaren okudugu TUM donemlerin
---    sube, kayit, bilesen (Vize/Final) ve transkript sonuclarini doldurur.
+-- Bolumler, mufredatlar, ogrenciler, gecmis donem kayitlari ve pgcrypto giris dogrulamasi
 -- =====================================================================
 BEGIN;
 SET LOCAL session_replication_role = replica;
@@ -23,7 +18,7 @@ INSERT INTO parametre (anahtar, deger, aciklama) VALUES
   ('mezuniyet_toplam_akts',    '240',  'Lisans mezuniyeti icin tamamlanmasi gereken toplam AKTS kredisi'),
   ('tekrar_ders_kurali',       'son',  'Tekrar alinan derste sayilan not: son | en_yuksek'),
   ('devamsizlik_siniri_yuzde', '30',   'Derse devamsizlik ust siniri (%)'),
-  ('akts_kilidi',              'acik', 'DEMO: acik = ogrenci satiri kilitlenir, kapali = yazma carpikligi gorulur')
+  ('akts_kilidi',              'acik', 'acik = ogrenci satiri FOR UPDATE ile kilitlenir, kapali = kilitsiz calisir')
 ON CONFLICT (anahtar) DO UPDATE
   SET aciklama = EXCLUDED.aciklama;
 
@@ -621,13 +616,33 @@ END $$;
 
 GRANT EXECUTE ON FUNCTION fn_danisman_ata(int, int, date) TO rol_sekreter, rol_yonetici;
 
--- 9) GIRIS GORUNUMU
-CREATE OR REPLACE VIEW v_demo_kullanicilar AS
+-- 9) SIFRE OZETLEME (pgcrypto / bcrypt cost 10), KOLON YETKISI VE GIRIS FONKSIYONU
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Duz metin veya dusuk maliyetli (< 10) sifreleri bcrypt cost 10 ile ozetle
+UPDATE kisi
+   SET sifre = crypt(
+     CASE WHEN sifre LIKE '$2%' THEN '123456' ELSE sifre END,
+     gen_salt('bf', 10)
+   )
+ WHERE sifre NOT LIKE '$2a$10$%'
+   AND sifre NOT LIKE '$2b$10$%';
+
+ALTER TABLE kisi
+  ALTER COLUMN sifre SET DEFAULT crypt('123456', gen_salt('bf', 10));
+
+-- Uygulama rolleri kisi.sifre sutununu dogrudan okuyamaz (yalnizca SECURITY DEFINER giris fonksiyonu okur)
+REVOKE SELECT ON TABLE kisi FROM rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
+GRANT SELECT (kisi_id, ad, soyad, eposta, kullanici_no) ON TABLE kisi
+  TO rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
+
+-- Giris listesi gorunumu sifre sutununu disariya acmaz
+DROP VIEW IF EXISTS v_demo_kullanicilar;
+CREATE VIEW v_demo_kullanicilar AS
 SELECT k.kisi_id,
        k.ad || ' ' || k.soyad AS ad_soyad,
        array_remove(array_agg(DISTINCT r.rol ORDER BY r.rol), NULL) AS roller,
        COALESCE(o.ogrenci_no, k.kullanici_no) AS kullanici_no,
-       k.sifre,
        CASE WHEN o.kisi_id IS NOT NULL THEN 'ogrenci' ELSE 'akademisyen' END AS giris_turu,
        p.ad AS program_ad,
        o.giris_yili
@@ -640,10 +655,72 @@ SELECT k.kisi_id,
     SELECT danisman_id AS kisi_id, 'rol_danisman' AS rol
       FROM danismanlik WHERE gecerlilik @> current_date
   ) r ON r.kisi_id = k.kisi_id
- GROUP BY k.kisi_id, k.ad, k.soyad, o.ogrenci_no, k.kullanici_no, k.sifre, o.kisi_id, p.ad, o.giris_yili
+ GROUP BY k.kisi_id, k.ad, k.soyad, o.ogrenci_no, k.kullanici_no, o.kisi_id, p.ad, o.giris_yili
  ORDER BY giris_turu DESC, COALESCE(o.ogrenci_no, k.kullanici_no);
 
 GRANT SELECT ON v_demo_kullanicilar TO obs_login, rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
+
+CREATE OR REPLACE FUNCTION fn_kimlik_dogrula(
+  p_giris_turu text,
+  p_kullanici_no text,
+  p_sifre text
+)
+RETURNS TABLE (
+  kisi_id int,
+  ad_soyad text,
+  roller text[],
+  kullanici_no varchar,
+  giris_turu text,
+  program_ad text,
+  giris_yili smallint
+)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_no text := btrim(coalesce(p_kullanici_no, ''));
+  v_sifre text := btrim(coalesce(p_sifre, ''));
+  v_kisi record;
+BEGIN
+  IF v_no = '' OR v_sifre = '' THEN
+    RAISE EXCEPTION 'KIMLIK_HATASI: kullanici numarasi ve sifre bos birakilamaz';
+  END IF;
+
+  SELECT v.*, k.sifre AS sifre_hash
+    INTO v_kisi
+    FROM v_demo_kullanicilar v
+    JOIN kisi k ON k.kisi_id = v.kisi_id
+   WHERE v.kullanici_no = v_no
+   LIMIT 1;
+
+  IF NOT FOUND THEN
+    PERFORM crypt(v_sifre, gen_salt('bf', 10));
+    RAISE EXCEPTION 'KIMLIK_HATASI: kullanici numarasi veya sifre hatali';
+  END IF;
+
+  IF v_kisi.sifre_hash IS NULL OR v_kisi.sifre_hash <> crypt(v_sifre, v_kisi.sifre_hash) THEN
+    RAISE EXCEPTION 'KIMLIK_HATASI: kullanici numarasi veya sifre hatali';
+  END IF;
+
+  IF p_giris_turu IS NOT NULL AND v_kisi.giris_turu <> p_giris_turu THEN
+    IF p_giris_turu = 'ogrenci' THEN
+      RAISE EXCEPTION 'TUR_UYUSMAZLIGI: % bir akademisyen/personel numarasidir', v_no;
+    ELSE
+      RAISE EXCEPTION 'TUR_UYUSMAZLIGI: % bir ogrenci numarasidir', v_no;
+    END IF;
+  END IF;
+
+  RETURN QUERY
+  SELECT v_kisi.kisi_id,
+         v_kisi.ad_soyad,
+         v_kisi.roller,
+         v_kisi.kullanici_no,
+         v_kisi.giris_turu,
+         v_kisi.program_ad,
+         v_kisi.giris_yili;
+END $$;
+
+REVOKE ALL ON FUNCTION fn_kimlik_dogrula(text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fn_kimlik_dogrula(text, text, text)
+  TO obs_login, rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
 
 SET LOCAL session_replication_role = origin;
 COMMIT;

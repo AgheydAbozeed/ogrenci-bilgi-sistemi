@@ -1,19 +1,12 @@
 -- =====================================================================
 -- 009_yonetici_ekleme_ve_optimizasyon.sql
--- 1) Sistem Yoneticisi icin Ogrenci, Akademisyen/Ogretmen, Ders ve Sube
---    ekleme fonksiyonlari (SECURITY DEFINER + SHA-256 denetim_log izi)
--- 2) Otomatik 5 haneli numara ureticileri (fn_sonraki_ogrenci_no, fn_sonraki_akademisyen_no)
--- 3) Yonetim paneli okuma gorunumleri ve sorgu optimizasyon indeksleri
+-- Yonetici kayit ekleme fonksiyonlari, denetim logundan not geri alma ve sirali kilitleme
 -- =====================================================================
 BEGIN;
 
 -- ---------------------------------------------------------------------
--- 1) PERFORMANS INDEKSLERI VE DENETIM TETIKLEYICILERI
+-- 1) DENETIM TETIKLEYICILERI
 -- ---------------------------------------------------------------------
-CREATE INDEX IF NOT EXISTS ix_kisi_kullanici_no ON kisi (kullanici_no);
-CREATE INDEX IF NOT EXISTS ix_kayit_onay_kayit_zaman ON kayit_onay (kayit_id, zaman DESC, onay_id DESC);
-CREATE INDEX IF NOT EXISTS ix_mufredat_ders_ders ON mufredat_ders (ders_id);
-
 DROP TRIGGER IF EXISTS trg_denetim ON ogrenci;
 CREATE TRIGGER trg_denetim AFTER INSERT OR UPDATE OR DELETE ON ogrenci
   FOR EACH ROW EXECUTE FUNCTION fn_denetim('kisi_id');
@@ -200,7 +193,13 @@ BEGIN
   END IF;
 
   INSERT INTO kisi (ad, soyad, eposta, kullanici_no, sifre)
-  VALUES (trim(p_ad), trim(p_soyad), v_eposta, v_ogr_no, coalesce(nullif(trim(p_sifre), ''), '123456'))
+  VALUES (
+    trim(p_ad),
+    trim(p_soyad),
+    v_eposta,
+    v_ogr_no,
+    crypt(coalesce(nullif(trim(p_sifre), ''), '123456'), gen_salt('bf', 10))
+  )
   RETURNING kisi.kisi_id INTO v_kisi_id;
 
   INSERT INTO ogrenci (kisi_id, ogrenci_no, program_id, mufredat_id, giris_yili, durum)
@@ -270,7 +269,13 @@ BEGIN
   END IF;
 
   INSERT INTO kisi (ad, soyad, eposta, kullanici_no, sifre)
-  VALUES (trim(p_ad), trim(p_soyad), v_eposta, v_k_no, coalesce(nullif(trim(p_sifre), ''), '123456'))
+  VALUES (
+    trim(p_ad),
+    trim(p_soyad),
+    v_eposta,
+    v_k_no,
+    crypt(coalesce(nullif(trim(p_sifre), ''), '123456'), gen_salt('bf', 10))
+  )
   RETURNING kisi.kisi_id INTO v_kisi_id;
 
   INSERT INTO ogretim_uyesi (kisi_id, bolum_id, unvan)
@@ -436,8 +441,160 @@ SELECT d.ders_id,
  ORDER BY donem_no, d.kod;
 
 -- ---------------------------------------------------------------------
--- 5) YETKILER (GRANT)
+-- 5) KURTARMA (MANTIKSAL UNDO) VE KILITLENME ONLEME FONKSIYONLARI
 -- ---------------------------------------------------------------------
+
+-- Silinen veya hatali degistirilen notun silinmesi (log olusturmak icin)
+CREATE OR REPLACE FUNCTION fn_not_sil(p_kayit int, p_bilesen int, p_gerekce text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_kul int := fn_oturum_kisi_id();
+  v_sahip int;
+  v_yonetici_mi boolean;
+BEGIN
+  IF length(trim(coalesce(p_gerekce, ''))) = 0 THEN
+    RAISE EXCEPTION 'GEREKCE_ZORUNLU: not silme islemi icin gerekce zorunludur';
+  END IF;
+
+  SELECT EXISTS (SELECT 1 FROM kisi_rol WHERE kisi_id = v_kul AND rol = 'yonetici')
+    INTO v_yonetici_mi;
+
+  SELECT s.ogretim_uyesi_id INTO v_sahip
+    FROM kayit k JOIN sube s ON s.sube_id = k.sube_id
+   WHERE k.kayit_id = p_kayit;
+
+  IF v_sahip IS NULL THEN
+    RAISE EXCEPTION 'KAYIT_BULUNAMADI: %', p_kayit;
+  END IF;
+
+  IF NOT v_yonetici_mi AND v_sahip <> v_kul THEN
+    RAISE EXCEPTION 'YETKISIZ: yalnizca ilgili ogretim uyesi veya yonetici not silebilir';
+  END IF;
+
+  PERFORM set_config('app.gerekce', trim(p_gerekce), true);
+  DELETE FROM not_kaydi WHERE kayit_id = p_kayit AND bilesen_id = p_bilesen;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KAYIT_BULUNAMADI: silinecek not kaydi bulunamadi';
+  END IF;
+
+  DELETE FROM kayit_sonuc WHERE kayit_id = p_kayit;
+END $$;
+
+-- Denetim logundaki eski JSONB goruntusunden not_kaydi satirini geri yukler
+CREATE OR REPLACE FUNCTION fn_not_geri_al(p_log_id bigint)
+RETURNS TABLE (kayit_id int, bilesen_id int, geri_yuklenen_puan numeric)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_kul int := fn_oturum_kisi_id();
+  v_yonetici_mi boolean;
+  v_log denetim_log%ROWTYPE;
+  v_eski_satir not_kaydi%ROWTYPE;
+  v_sahip int;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM kisi_rol WHERE kisi_id = v_kul AND rol = 'yonetici')
+    INTO v_yonetici_mi;
+
+  SELECT * INTO v_log
+    FROM denetim_log
+   WHERE log_id = p_log_id
+     AND tablo = 'not_kaydi'
+     AND eski IS NOT NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'KAYIT_BULUNAMADI: % numarali geri alinabilir not_kaydi logu bulunamadi', p_log_id;
+  END IF;
+
+  v_eski_satir := jsonb_populate_record(null::not_kaydi, v_log.eski);
+
+  SELECT s.ogretim_uyesi_id INTO v_sahip
+    FROM kayit k JOIN sube s ON s.sube_id = k.sube_id
+   WHERE k.kayit_id = v_eski_satir.kayit_id;
+
+  IF NOT v_yonetici_mi AND v_sahip IS DISTINCT FROM v_kul THEN
+    RAISE EXCEPTION 'YETKISIZ: yalnizca sistem yoneticisi veya dersin ogretim uyesi notu geri alabilir';
+  END IF;
+
+  PERFORM set_config('app.gerekce', 'denetim_log #' || p_log_id || ' uzerinden geri alindi', true);
+
+  INSERT INTO not_kaydi (kayit_id, bilesen_id, sube_id, puan, ilan_edildi)
+  VALUES (
+    v_eski_satir.kayit_id,
+    v_eski_satir.bilesen_id,
+    v_eski_satir.sube_id,
+    v_eski_satir.puan,
+    v_eski_satir.ilan_edildi
+  )
+  ON CONFLICT ON CONSTRAINT not_kaydi_pkey DO UPDATE
+    SET puan = EXCLUDED.puan,
+        ilan_edildi = EXCLUDED.ilan_edildi;
+
+  BEGIN
+    PERFORM fn_sonuc_hesapla(v_eski_satir.kayit_id);
+  EXCEPTION WHEN OTHERS THEN
+    NULL;
+  END;
+
+  RETURN QUERY SELECT v_eski_satir.kayit_id, v_eski_satir.bilesen_id, v_eski_satir.puan;
+END $$;
+
+-- Kilitlenme (deadlock) onleyici kanonik sira ile toplu satir kilitleme
+CREATE OR REPLACE FUNCTION fn_toplu_kayit_kilitle(p_kayit_idler int[])
+RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_sayac int := 0;
+BEGIN
+  PERFORM 1
+    FROM kayit k
+   WHERE k.kayit_id = ANY(p_kayit_idler)
+   ORDER BY k.kayit_id
+     FOR UPDATE;
+  GET DIAGNOSTICS v_sayac = ROW_COUNT;
+  RETURN v_sayac;
+END $$;
+
+-- Tekil kayit kilitleme (ters sirali kilitlenme testi icin)
+CREATE OR REPLACE FUNCTION fn_kayit_kilitle_tek(p_kayit int)
+RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_id int;
+BEGIN
+  SELECT k.kayit_id INTO v_id
+    FROM kayit k
+   WHERE k.kayit_id = p_kayit
+     FOR UPDATE;
+  RETURN v_id;
+END $$;
+
+-- MVCC yalitim laboratuvarindaki ileri tarihli (>= 2090-01-01) gecici yoklama satirlarini temizler
+CREATE OR REPLACE FUNCTION fn_gecici_yoklama_temizle(p_kayit int, p_min_tarih date)
+RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_silinen int := 0;
+BEGIN
+  IF p_min_tarih < DATE '2090-01-01' THEN
+    RAISE EXCEPTION 'GECERSIZ_TARIH: yalnizca 2090 sonrasi test satirlari temizlenebilir';
+  END IF;
+  DELETE FROM yoklama WHERE kayit_id = p_kayit AND tarih >= p_min_tarih;
+  GET DIAGNOSTICS v_silinen = ROW_COUNT;
+  RETURN v_silinen;
+END $$;
+
+-- ---------------------------------------------------------------------
+-- 6) YETKILER (GRANT)
+-- ---------------------------------------------------------------------
+REVOKE ALL ON FUNCTION
+  fn_sonraki_ogrenci_no(smallint, int),
+  fn_sonraki_akademisyen_no(int),
+  fn_yonetici_ogrenci_ekle(text, text, text, varchar, int, smallint, int, text),
+  fn_yonetici_ogretmen_ekle(text, text, text, varchar, int, text, text, text),
+  fn_yonetici_ders_ekle(varchar, text, smallint, smallint, smallint, smallint, varchar, int, varchar, int, smallint, smallint),
+  fn_not_sil(int, int, text),
+  fn_not_geri_al(bigint),
+  fn_toplu_kayit_kilitle(int[]),
+  fn_kayit_kilitle_tek(int),
+  fn_gecici_yoklama_temizle(int, date)
+FROM PUBLIC;
+
 GRANT SELECT ON v_yonetici_ogrenciler, v_yonetici_akademisyenler, v_yonetici_dersler
   TO rol_yonetici, rol_sekreter;
 
@@ -448,5 +605,16 @@ GRANT EXECUTE ON FUNCTION
   fn_yonetici_ogretmen_ekle(text, text, text, varchar, int, text, text, text),
   fn_yonetici_ders_ekle(varchar, text, smallint, smallint, smallint, smallint, varchar, int, varchar, int, smallint, smallint)
 TO rol_yonetici, rol_sekreter;
+
+GRANT EXECUTE ON FUNCTION
+  fn_not_sil(int, int, text),
+  fn_not_geri_al(bigint)
+TO rol_yonetici, rol_ogretim_uyesi;
+
+GRANT EXECUTE ON FUNCTION
+  fn_toplu_kayit_kilitle(int[]),
+  fn_kayit_kilitle_tek(int),
+  fn_gecici_yoklama_temizle(int, date)
+TO rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
 
 COMMIT;
