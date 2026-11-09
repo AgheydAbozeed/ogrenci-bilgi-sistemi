@@ -1,6 +1,5 @@
 -- =====================================================================
--- 006_api.sql -- Asama B (Parca 1): Kural guncellemesi, Okuma Gorunumleri ve Yazma API'si
--- On kosul: 001..005 yuklu.   Calistirma: psql -d obs -f sql/006_api.sql
+-- 006_api.sql -- Okuma gorunumleri (security_invoker) ve yazma fonksiyonlari (SECURITY DEFINER)
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -36,11 +35,11 @@ BEGIN
   IF TG_OP IN ('UPDATE','DELETE') THEN v_eski := to_jsonb(OLD); END IF;
   IF TG_OP IN ('INSERT','UPDATE') THEN v_yeni := to_jsonb(NEW); END IF;
   v_gerekce := nullif(current_setting('app.gerekce', true), '');
-  IF v_gerekce IS NOT NULL AND v_yeni IS NOT NULL THEN
-    v_yeni := v_yeni || jsonb_build_object('_gerekce', v_gerekce);
+  IF v_gerekce IS NOT NULL THEN
+    v_yeni := coalesce(v_yeni, '{}'::jsonb) || jsonb_build_object('_gerekce', v_gerekce);
   END IF;
   FOREACH v_col IN ARRAY TG_ARGV LOOP
-    v_pk := v_pk || coalesce(coalesce(v_yeni, v_eski) ->> v_col, '') || ',';
+    v_pk := v_pk || coalesce(v_yeni ->> v_col, v_eski ->> v_col, '') || ',';
   END LOOP;
   v_kul := coalesce(nullif(current_setting('app.kullanici_id', true), ''), current_user);
   SELECT hash INTO v_prev FROM denetim_log ORDER BY log_id DESC LIMIT 1;
@@ -51,7 +50,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------
--- 2) KURAL EKSIKLIGI DUZELTMESI: MUFREDAT_DISI (Asama B Madde 7)
+-- 2) MUFREDAT_DISI KURAL DENETIMI
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION fn_kayit_kurallar() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -181,12 +180,12 @@ BEGIN
      WHERE table_schema = 'public' AND table_name = 'kisi' AND column_name = 'kullanici_no'
   ) THEN
     EXECUTE $v$
-      CREATE OR REPLACE VIEW v_demo_kullanicilar AS
+      DROP VIEW IF EXISTS v_demo_kullanicilar;
+      CREATE VIEW v_demo_kullanicilar AS
       SELECT k.kisi_id,
              k.ad || ' ' || k.soyad AS ad_soyad,
              array_remove(array_agg(DISTINCT r.rol ORDER BY r.rol), NULL) AS roller,
              COALESCE(o.ogrenci_no, k.kullanici_no) AS kullanici_no,
-             k.sifre,
              CASE WHEN o.kisi_id IS NOT NULL THEN 'ogrenci' ELSE 'akademisyen' END AS giris_turu,
              p.ad AS program_ad,
              o.giris_yili
@@ -199,7 +198,7 @@ BEGIN
           SELECT danisman_id AS kisi_id, 'rol_danisman' AS rol
             FROM danismanlik WHERE gecerlilik @> current_date
         ) r ON r.kisi_id = k.kisi_id
-       GROUP BY k.kisi_id, k.ad, k.soyad, o.ogrenci_no, k.kullanici_no, k.sifre, o.kisi_id, p.ad, o.giris_yili
+       GROUP BY k.kisi_id, k.ad, k.soyad, o.ogrenci_no, k.kullanici_no, o.kisi_id, p.ad, o.giris_yili
        ORDER BY giris_turu DESC, COALESCE(o.ogrenci_no, k.kullanici_no)
     $v$;
   ELSE
@@ -430,8 +429,10 @@ SELECT m.mufredat_id, p.ad AS program, m.giris_yili
 CREATE OR REPLACE VIEW v_parametreler WITH (security_invoker = true) AS
 SELECT anahtar, deger, aciklama FROM parametre;
 
-CREATE OR REPLACE VIEW v_denetim_log WITH (security_invoker = true) AS
-SELECT log_id, zaman, kullanici, tablo, islem, kayit_pk, eski, yeni
+DROP VIEW IF EXISTS v_denetim_log;
+CREATE VIEW v_denetim_log WITH (security_invoker = true) AS
+SELECT log_id, zaman, kullanici, tablo, islem, kayit_pk, eski, yeni,
+       yeni ->> '_gerekce' AS gerekce
   FROM denetim_log;
 
 CREATE OR REPLACE VIEW v_silinen_notlar WITH (security_invoker = true) AS
@@ -889,7 +890,7 @@ END $$;
 
 CREATE OR REPLACE FUNCTION fn_belge_dogrula(p_kod text)
 RETURNS TABLE (gecerli boolean, ogrenci_no text, tur text, uretim_zamani timestamptz)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
 DECLARE b record; v_guncel_hash text; v_no text;
 BEGIN
   SELECT * INTO b FROM belge WHERE dogrulama_kodu = p_kod;

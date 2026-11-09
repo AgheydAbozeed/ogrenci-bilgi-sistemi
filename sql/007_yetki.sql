@@ -1,6 +1,5 @@
 -- =====================================================================
--- 007_yetki.sql -- Asama B (Parca 2): Roller, Satir Duzeyi Guvenlik (RLS) ve Yetkiler
--- On kosul: 001..006 yuklu.   Calistirma: psql -d obs -f sql/007_yetki.sql
+-- 007_yetki.sql -- Roller, Satir Duzeyi Guvenlik (RLS) ve Yetkiler
 -- =====================================================================
 
 -- 1) ROLLER VE ORNEK YONETICI KULLANICISI -----------------------------
@@ -224,6 +223,10 @@ DROP POLICY IF EXISTS denetim_log_yonetici ON denetim_log;
 CREATE POLICY denetim_log_yonetici ON denetim_log FOR SELECT TO rol_yonetici USING (true);
 
 -- 3) TABLO, GORUNUM VE FONKSIYON YETKILERI (GRANT / REVOKE) ------------
+-- PostgreSQL 15+ kurulumlarinda DROP/CREATE SCHEMA public sonrasi sema erisim yetkisi
+GRANT USAGE ON SCHEMA public
+  TO obs_app, obs_login, rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
+
 -- Tum tablolarda ve gorunumlerde SELECT yetkisi (RLS satirlari otomatik suzer)
 GRANT SELECT ON ALL TABLES IN SCHEMA public
   TO rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici;
@@ -285,7 +288,25 @@ BEGIN
       fn_yonetici_ders_ekle(varchar, text, smallint, smallint, smallint, smallint, varchar, int, varchar, int, smallint, smallint)
     TO rol_yonetici, rol_sekreter';
   END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'fn_kimlik_dogrula') THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION fn_kimlik_dogrula(text, text, text)
+      TO obs_login, rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'fn_not_geri_al') THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION fn_not_sil(int, int, text), fn_not_geri_al(bigint)
+      TO rol_yonetici, rol_ogretim_uyesi';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION fn_toplu_kayit_kilitle(int[]), fn_kayit_kilitle_tek(int), fn_gecici_yoklama_temizle(int, date)
+      TO rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_class WHERE relname = 'v_yonetici_ogrenciler') THEN
     EXECUTE 'GRANT SELECT ON v_yonetici_ogrenciler, v_yonetici_akademisyenler, v_yonetici_dersler TO rol_yonetici, rol_sekreter';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'kisi' AND column_name = 'sifre'
+  ) THEN
+    EXECUTE 'REVOKE SELECT ON TABLE kisi FROM rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici';
+    EXECUTE 'GRANT SELECT (kisi_id, ad, soyad, eposta, kullanici_no) ON TABLE kisi
+      TO rol_ogrenci, rol_danisman, rol_ogretim_uyesi, rol_sekreter, rol_yonetici';
   END IF;
 END $$;
