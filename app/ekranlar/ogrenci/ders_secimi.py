@@ -1,438 +1,53 @@
-import re
+"""Öğrenci ders seçimi, sepet yönetimi ve 5x8 haftalık ders programı ekranı."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtGui import QBrush, QColor, QFont
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QFrame,
-    QTableWidget, QTableWidgetItem, QPushButton, QHeaderView,
-    QMessageBox, QSplitter, QScrollArea, QTabWidget, QProgressBar, QLineEdit
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt, QEvent
-from PySide6.QtGui import QColor, QBrush, QCursor, QPainter, QPen, QFont
-from app.db import Veritabani, hata_coz, hata_goster, HATA_SABLONLARI
-from app.stil import (
-    OLCULER, DURUM_ROZETLERI, akts_cubuk_kurali, rozet_formatla, aktif_palet
-)
-from app.ai.kimlik import AIRozet, AIDemoEtiket, AIDugme
+
 from app.ai.ders_oneri import (
     ProgramPlanKarti,
     ders_basari_tahmini_hesapla,
     uc_plan_karti_olustur,
 )
-
-GUN_KISA_HARITA = {
-    "pzt": (0, "Pazartesi"),
-    "sal": (1, "Salı"),
-    "car": (2, "Çarşamba"),
-    "çar": (2, "Çarşamba"),
-    "per": (3, "Perşembe"),
-    "cum": (4, "Cuma"),
-}
-
-
-def ort_harf_rozeti(deger) -> str:
-    try:
-        v = float(deger)
-    except (TypeError, ValueError):
-        return "-"
-    if v >= 3.50:
-        return "A+"
-    if v >= 3.00:
-        return "A"
-    if v >= 2.50:
-        return "B"
-    if v >= 2.00:
-        return "C"
-    if v >= 1.00:
-        return "D"
-    return "F"
-
-
-def saat_metni_coz(saatler_str: str) -> list[tuple[int, int, str]]:
-    """
-    'Pzt 1, Pzt 2, Car 3' veya 'Pzt 09:00-11:00' biçimindeki metni
-    [(gun_idx_0_4, saat_idx_0_7, gun_tam_ad), ...] listesine çevirir.
-    """
-    sonuc = []
-    if not saatler_str or saatler_str == "-":
-        return sonuc
-    for parca in saatler_str.split(","):
-        p = parca.strip()
-        # Biçim 1: 'Pzt 1' veya 'Car 3'
-        m1 = re.match(r"^([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(\d{1,2})$", p)
-        if m1:
-            g_kisa = m1.group(1).lower()[:3]
-            saat_no = int(m1.group(2))
-            if g_kisa in GUN_KISA_HARITA and 1 <= saat_no <= 8:
-                g_idx, g_ad = GUN_KISA_HARITA[g_kisa]
-                sonuc.append((g_idx, saat_no - 1, g_ad))
-            continue
-        # Biçim 2: 'Pzt 09:00-11:00'
-        m2 = re.search(r"([A-Za-zÇĞİÖŞÜçğıöşü]+)\s+(\d{1,2}):\d{2}\s*[-–]\s*(\d{1,2}):\d{2}", p)
-        if m2:
-            g_kisa = m2.group(1).lower()[:3]
-            bas, bit = int(m2.group(2)), int(m2.group(3))
-            if g_kisa in GUN_KISA_HARITA:
-                g_idx, g_ad = GUN_KISA_HARITA[g_kisa]
-                for h in range(max(9, bas), min(17, bit)):
-                    sonuc.append((g_idx, h - 9, g_ad))
-    return sonuc
-
-
-class DonemTimelineWidget(QWidget):
-    def __init__(self, donemler):
-        super().__init__()
-        self.donemler = donemler[:6]
-        self.setFixedHeight(78)
-
-    def paintEvent(self, event):
-        pal = aktif_palet()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        w, n = self.width(), 6
-        adim = w / n
-        xs = [int(adim * i + adim / 2) for i in range(n)]
-        y_cizgi = 20
-        aktif_sayisi = len(self.donemler)
-
-        p.setPen(QPen(QColor(pal["kenarlik"]), 2))
-        p.drawLine(24, y_cizgi, w - 24, y_cizgi)
-
-        if aktif_sayisi > 0:
-            son_x = xs[min(aktif_sayisi - 1, n - 1)]
-            p.setPen(QPen(QColor("#15803D"), 2))
-            p.drawLine(24, y_cizgi, son_x, y_cizgi)
-
-        tur_ad = {"guz": "Güz Dönemi", "bahar": "Bahar Dönemi", "yaz": "Yaz Dönemi"}
-        font = self.font()
-
-        for i, x in enumerate(xs):
-            p.setPen(Qt.NoPen)
-            if i < aktif_sayisi:
-                if i == 0:
-                    p.setBrush(QColor("#15803D"))
-                    p.drawEllipse(x - 7, y_cizgi - 7, 14, 14)
-                else:
-                    p.setBrush(QColor("#22C55E"))
-                    p.drawEllipse(x - 5, y_cizgi - 5, 10, 10)
-
-                d = self.donemler[i]
-                yil_str = f"{d['yil']}-{int(d['yil'])+1}"
-                tur_str = tur_ad.get(d["tur"], str(d["tur"]))
-
-                p.setPen(QColor(pal["ikincil_metin"]))
-                font.setPointSize(9)
-                font.setBold(False)
-                p.setFont(font)
-                p.drawText(int(x - adim / 2), y_cizgi + 14, int(adim), 18, Qt.AlignCenter, yil_str)
-
-                p.setPen(QColor(pal["metin"]))
-                font.setPointSize(9)
-                p.setFont(font)
-                p.drawText(int(x - adim / 2), y_cizgi + 30, int(adim), 18, Qt.AlignCenter, tur_str)
-            else:
-                p.setBrush(QColor(pal["kenarlik"]))
-                p.drawEllipse(x - 5, y_cizgi - 5, 10, 10)
-
-
-def bilgi_karti(baslik: str, deger: str, ikon: str = "A+", renk: str = "#2563EB") -> QFrame:
-    pal = aktif_palet()
-    kart = QFrame()
-    kart.setObjectName("MetrikKutu")
-    lay = QHBoxLayout(kart)
-    lay.setContentsMargins(14, 12, 14, 12)
-    lay.setSpacing(12)
-
-    lbl_ikon = QLabel(ikon)
-    lbl_ikon.setFixedSize(44, 44)
-    lbl_ikon.setAlignment(Qt.AlignCenter)
-    lbl_ikon.setStyleSheet(
-        f"color: {renk}; background-color: {pal['zebra_zemin']}; border: 1px solid {pal['kenarlik']}; "
-        f"border-radius: 6px; font-size: 14pt; font-weight: 800;"
-    )
-    lay.addWidget(lbl_ikon)
-
-    v = QVBoxLayout()
-    v.setSpacing(2)
-    lbl_b = QLabel(baslik)
-    lbl_b.setStyleSheet(f"color: {pal['ikincil_metin']}; font-size: 9.5pt; font-weight: 500;")
-    lbl_d = QLabel(deger)
-    lbl_d.setStyleSheet(f"color: {pal['metin']}; font-size: 14pt; font-weight: 700;")
-    v.addWidget(lbl_b)
-    v.addWidget(lbl_d)
-    lay.addLayout(v, 1)
-    return kart
-
-
-class TiklanabilirHizmetKarti(QFrame):
-    def __init__(self, ikon: str, renk: str, baslik: str, aciklama: str, callback):
-        super().__init__()
-        pal = aktif_palet()
-        self.setObjectName("HizmetKart")
-        self.setCursor(QCursor(Qt.PointingHandCursor))
-        self.callback = callback
-
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(12)
-
-        lbl_i = QLabel(ikon)
-        lbl_i.setFixedSize(46, 46)
-        lbl_i.setAlignment(Qt.AlignCenter)
-        lbl_i.setStyleSheet(
-            f"color: {renk}; font-size: 16pt; font-weight: 800; "
-            f"border: 2px solid {renk}; border-radius: 8px; background-color: {pal['kart_zemin']};"
-        )
-        lay.addWidget(lbl_i, 0, Qt.AlignTop)
-
-        v = QVBoxLayout()
-        v.setSpacing(4)
-        lbl_b = QLabel(baslik)
-        lbl_b.setStyleSheet(f"color: {renk}; font-size: 11pt; font-weight: 700;")
-        lbl_a = QLabel(aciklama)
-        lbl_a.setWordWrap(True)
-        lbl_a.setStyleSheet(f"color: {pal['ikincil_metin']}; font-size: 9.5pt;")
-        v.addWidget(lbl_b)
-        v.addWidget(lbl_a)
-        lay.addLayout(v, 1)
-
-    def mousePressEvent(self, event):
-        if self.callback:
-            self.callback()
-        super().mousePressEvent(event)
-
-
-class OgrenciAnaSayfa(QWidget):
-    def __init__(self, db: Veritabani, sekme_gecis_cb=None):
-        super().__init__()
-        self.db = db
-        self.sekme_gecis_cb = sekme_gecis_cb
-
-        ana_lay = QVBoxLayout(self)
-        ana_lay.setContentsMargins(0, 0, 0, 0)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet("background: transparent;")
-
-        self.icerik_w = QWidget()
-        self.lay = QVBoxLayout(self.icerik_w)
-        self.lay.setContentsMargins(20, 16, 20, 20)
-        self.lay.setSpacing(16)
-
-        scroll.setWidget(self.icerik_w)
-        ana_lay.addWidget(scroll)
-        self.yenile()
-
-    def _sekme_ac(self, idx: int):
-        if self.sekme_gecis_cb:
-            self.sekme_gecis_cb(idx)
-
-    def yenile(self):
-        pal = aktif_palet()
-        while self.lay.count():
-            item = self.lay.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-
-        ozet = self.db.tek_satir("SELECT * FROM v_ana_sayfa") or {}
-        mez = self.db.tek_satir("SELECT * FROM fn_mezuniyet_ozet_ben()") or {}
-        akts_lim_satir = self.db.tek_satir("SELECT fn_akts_limit(fn_oturum_kisi_id()) AS lim") or {}
-        akts_lim = int(akts_lim_satir.get("lim") or 30)
-
-        profil = self.db.tek_satir(
-            """SELECT o.ogrenci_no, o.giris_yili, k.ad || ' ' || k.soyad AS ad_soyad,
-                      k.eposta, p.ad AS program_ad,
-                      (SELECT kd.ad || ' ' || kd.soyad
-                         FROM danismanlik d
-                         JOIN kisi kd ON kd.kisi_id = d.danisman_id
-                        WHERE d.ogrenci_id = o.kisi_id
-                          AND d.gecerlilik @> current_date
-                        LIMIT 1) AS danisman_ad
-                 FROM ogrenci o
-                 JOIN kisi k ON k.kisi_id = o.kisi_id
-                 LEFT JOIN mufredat m ON m.mufredat_id = o.mufredat_id
-                 LEFT JOIN program p ON p.program_id = m.program_id
-                WHERE o.kisi_id = fn_oturum_kisi_id()"""
-        ) or {}
-        danisman_ad = profil.get("danisman_ad") or "Atanmamış"
-
-        ust_w = QWidget()
-        ust_lay = QHBoxLayout(ust_w)
-        ust_lay.setContentsMargins(0, 0, 0, 0)
-        ust_lay.setSpacing(16)
-
-        sol_kart = QFrame()
-        sol_kart.setObjectName("PortalKart")
-        s_lay = QVBoxLayout(sol_kart)
-        s_lay.setContentsMargins(16, 16, 16, 16)
-        s_lay.setSpacing(12)
-
-        bas_harfler = "".join([p[0] for p in (profil.get("ad_soyad") or "Ö B").split()[:2]]).upper()
-        lbl_avatar = QLabel(bas_harfler)
-        lbl_avatar.setFixedSize(72, 72)
-        lbl_avatar.setAlignment(Qt.AlignCenter)
-        lbl_avatar.setStyleSheet(
-            "background-color: #12355B; color: #FFFFFF; font-size: 18pt; "
-            "font-weight: 800; border-radius: 36px; border: 3px solid #2563EB;"
-        )
-        s_lay.addWidget(lbl_avatar, 0, Qt.AlignHCenter)
-
-        bilgi_satirlari = [
-            ("Ad Soyad", profil.get("ad_soyad") or self.db.ad_soyad),
-            ("Öğrenci Numarası", str(profil.get("ogrenci_no") or "-")),
-            ("Bölüm / Program", str(profil.get("program_ad") or "Bilgisayar Mühendisliği")),
-            ("E-Posta", str(profil.get("eposta") or "-")),
-            ("Akademik Danışman", danisman_ad),
-        ]
-        grid_p = QGridLayout()
-        grid_p.setSpacing(0)
-        for idx, (etiket, deger) in enumerate(bilgi_satirlari):
-            bg = pal["zebra_zemin"] if idx % 2 == 0 else pal["kart_zemin"]
-            l_k = QLabel(etiket)
-            l_k.setStyleSheet(
-                f"background-color: {bg}; color: {pal['ikincil_metin']}; font-weight: 600; "
-                f"padding: 7px 10px; border: 1px solid {pal['kenarlik']}; border-right: none;"
-            )
-            l_v = QLabel(deger)
-            l_v.setStyleSheet(
-                f"background-color: {bg}; color: {pal['metin']}; font-weight: 600; "
-                f"padding: 7px 10px; border: 1px solid {pal['kenarlik']};"
-            )
-            grid_p.addWidget(l_k, idx, 0)
-            grid_p.addWidget(l_v, idx, 1)
-        s_lay.addLayout(grid_p)
-        ust_lay.addWidget(sol_kart, 5)
-
-        sag_kart = QFrame()
-        sag_kart.setObjectName("PortalKart")
-        r_lay = QVBoxLayout(sag_kart)
-        r_lay.setContentsMargins(16, 16, 16, 16)
-        r_lay.setSpacing(12)
-
-        m_grid = QGridLayout()
-        m_grid.setSpacing(12)
-        gereken_akts = int(mez.get("gereken_akts") or 240)
-        min_gno = float(mez.get("min_gno") or 2.00)
-        mevcut_gno = ozet.get("gno")
-        gno_renk = "#15803D" if (mevcut_gno is not None and float(mevcut_gno) >= min_gno) else "#B91C1C"
-        m_grid.addWidget(
-            bilgi_karti("Sınıf & Dönem AKTS Limiti", f"{ozet.get('sinif', 1)}. Sınıf ({akts_lim} AKTS)", "🎓", "#2563EB"), 0, 0
-        )
-        m_grid.addWidget(
-            bilgi_karti("Geçilen Kredi (AKTS)", f"{ozet.get('gecilen_akts', 0)} / {gereken_akts}", "±÷", "#15803D"), 0, 1
-        )
-        m_grid.addWidget(
-            bilgi_karti("Dönem Not Ortalaması", str(ozet.get("dno") or "-"), ort_harf_rozeti(ozet.get("dno")), "#2563EB"), 1, 0
-        )
-        m_grid.addWidget(
-            bilgi_karti(f"Genel Ort. (Min {min_gno:.2f})", str(mevcut_gno or "-"), ort_harf_rozeti(mevcut_gno), gno_renk), 1, 1
-        )
-        r_lay.addLayout(m_grid)
-
-        donemler = self.db.sorgula(
-            "SELECT yil, tur FROM donem WHERE yil >= (SELECT giris_yili FROM ogrenci WHERE kisi_id = fn_oturum_kisi_id()) ORDER BY yil, CASE tur WHEN 'guz' THEN 1 WHEN 'bahar' THEN 2 ELSE 3 END"
-        )
-        r_lay.addWidget(DonemTimelineWidget(donemler))
-        ust_lay.addWidget(sag_kart, 7)
-        self.lay.addWidget(ust_w)
-
-        hizmet_panel = QFrame()
-        hizmet_panel.setObjectName("PortalKart")
-        hp_lay = QVBoxLayout(hizmet_panel)
-        hp_lay.setContentsMargins(20, 16, 20, 18)
-        hp_lay.setSpacing(12)
-
-        lbl_h_baslik = QLabel("Öğrenci Bilgi Sistemi Hizmetleri")
-        lbl_h_baslik.setObjectName("BolumBaslik")
-        lbl_h_baslik.setAlignment(Qt.AlignCenter)
-        hp_lay.addWidget(lbl_h_baslik)
-
-        h_grid = QGridLayout()
-        h_grid.setSpacing(12)
-
-        hizmetler = [
-            ("👤", "#12355B", "Kişisel Bilgiler",
-             "Kişisel kimlik, bölüm, e-posta ve danışman iletişim bilgilerinizi görüntüleyebilirsiniz.",
-             lambda: self._sekme_ac(4)),
-            ("📝", "#15803D", "Ders Kayıt İşlemleri",
-             "Şube seçimi, üzerine gelince haftalık program önizlemesi ve AKTS çubuğu ile kayıt yapın.",
-             lambda: self._sekme_ac(1)),
-            ("📅", "#92400E", "Takvim & Haftalık Program",
-             "Haftalık 5×8 ders programı ızgarası, ders saatleri ve kayıt penceresi takvimine ulaşabilirsiniz.",
-             lambda: self._sekme_ac(4)),
-            ("A+", "#2563EB", "Not Bilgileri & Transkript",
-             "Döneme göre sınav bileşeni notlarınıza, resmi transkripte ve SHA-256 belge doğrulamaya ulaşabilirsiniz.",
-             lambda: self._sekme_ac(2)),
-            ("🎓", "#B91C1C", "Mezuniyetime Ne Kaldı? & Önkoşul Haritası",
-             "Zorunlu/seçmeli grup denetimi, interaktif Önkoşul DAG haritası ve kritik yol ders planını inceleyin.",
-             lambda: self._sekme_ac(3)),
-            ("💬", "#2563EB", "Danışman Bilgileri",
-             f"Aktif Danışmanınız: {danisman_ad}. Danışman onay durumlarınıza ve iletişim bilgilerine ulaşabilirsiniz.",
-             lambda: self._sekme_ac(4)),
-        ]
-
-        for idx, (ikon, renk, baslik, aciklama, cb) in enumerate(hizmetler):
-            kart = TiklanabilirHizmetKarti(ikon, renk, baslik, aciklama, cb)
-            h_grid.addWidget(kart, idx // 3, idx % 3)
-
-        hp_lay.addLayout(h_grid)
-        self.lay.addWidget(hizmet_panel)
-
-        hizli_panel = QFrame()
-        hizli_panel.setObjectName("PortalKart")
-        hz_lay = QVBoxLayout(hizli_panel)
-        hz_lay.setContentsMargins(20, 16, 20, 18)
-        hz_lay.setSpacing(12)
-
-        lbl_hz = QLabel("Hızlı İşlemler")
-        lbl_hz.setObjectName("BolumBaslik")
-        lbl_hz.setAlignment(Qt.AlignCenter)
-        hz_lay.addWidget(lbl_hz)
-
-        kayit_durum_acik = "Açık ✔" if ozet.get("kayit_acik") else "Kapalı"
-        lbl_hz_alt = QLabel(
-            f"Hızlı işlem butonları aktif dönem ({ozet.get('aktif_donem') or '-'}) takvimine göre çalışmaktadır. Kayıt Penceresi: {kayit_durum_acik}"
-        )
-        lbl_hz_alt.setAlignment(Qt.AlignCenter)
-        lbl_hz_alt.setStyleSheet(f"color: {pal['ikincil_metin']}; font-size: 9.5pt;")
-        hz_lay.addWidget(lbl_hz_alt)
-
-        hz_grid = QGridLayout()
-        hz_grid.setSpacing(12)
-
-        hizli_butonlar = [
-            ("⇅   Ders Ekle / Çıkar (Ctrl+2)", lambda: self._sekme_ac(1)),
-            ("📚   Akademik Durum & Transkript (Ctrl+3)", lambda: self._sekme_ac(2)),
-            ("🕒   Kayıtlı Dersler & Program", lambda: self._sekme_ac(1)),
-            ("A+   Dönem Sonu Notları", lambda: self._sekme_ac(2)),
-            ("🎓   Mezuniyet & Önkoşul DAG (Ctrl+4)", lambda: self._sekme_ac(3)),
-            ("👤   Kişisel & Danışman Bilgileri (Ctrl+5)", lambda: self._sekme_ac(4)),
-        ]
-        for idx, (metin, cb) in enumerate(hizli_butonlar):
-            btn = QPushButton(metin)
-            btn.setObjectName("HizliIslemBtn")
-            btn.setCursor(QCursor(Qt.PointingHandCursor))
-            btn.clicked.connect(cb)
-            hz_grid.addWidget(btn, idx // 3, idx % 3)
-
-        hz_lay.addLayout(hz_grid)
-        self.lay.addWidget(hizli_panel)
+from app.ai.kimlik import AIDemoEtiket, AIDugme, AIRozet
+from app.bilesenler import saat_metni_coz
+from app.cekirdek import HATA_SABLONLARI, Veritabani, hata_coz
+from app.pencere.hata_kutusu import hata_goster
+from app.tema import (
+    DURUM_ROZETLERI,
+    OLCULER,
+    akts_cubuk_kurali,
+    aktif_palet,
+    rozet_formatla,
+    svg_ikon,
+)
 
 
 class OgrenciDersSecimi(QWidget):
-    """
-    Tasarım Sistemi Kararları:
-    - Sol %60 şube listesi, sağ %40 haftalık program, altta sekmeli 'Kayıtlarım'.
-    - Sayfa altında sabit AKTS çubuğu (%80 altı mavi, %80-100 sarı, üstü kırmızı).
-    - Üzerine gelince (hover) önizleme: Şubenin saatleri programda %40 saydam gölge olarak görünür.
-    - Çakışma gösterimi: Çakışan hücre kırmızı çapraz taramalı (Qt.BDiagPattern).
-    - Renge ek olarak ikon + metin rozetleri ve kullanıcı dilinde neden/boş durum mesajları.
-    """
+    """Şube seçimi, saat çakışması önizlemesi ve dönemlik AKTS takibi ekranı."""
 
     def __init__(self, db: Veritabani):
         super().__init__()
         self.db = db
         self.subeler_veri: list[dict] = []
-        self.dolu_slotlar: dict[tuple[int, int], tuple[str, str]] = {}  # (gun_0_4, saat_0_7) -> (ders_kod, durum)
+        self.dolu_slotlar: dict[tuple[int, int], tuple[str, str]] = {}
         self.aktif_limit = 30
         self.secili_akts = 0
 
@@ -440,37 +55,40 @@ class OgrenciDersSecimi(QWidget):
         self.lay.setContentsMargins(16, 16, 16, 12)
         self.lay.setSpacing(12)
 
-        # Üst Başlık ve Eylem Çubuğu
         ust = QHBoxLayout()
-        baslik = QLabel("Ders Kayıt İşlemleri, Sepet ve Haftalık Program")
+        baslik = QLabel("Ders Kayıt İşlemleri ve Haftalık Program")
         baslik.setObjectName("SayfaBaslik")
         ust.addWidget(baslik)
         ust.addStretch()
 
-        btn_ai_plan = AIDugme("✦  Bana Uygun Programı Öner")
+        btn_ai_plan = AIDugme("Program Öner")
         btn_ai_plan.setToolTip(
-            "✦ AI ile Hızlı / Dengeli / Güvenli 3 alternatif ders planı oluşturur (Kısıtları DB doğrular)"
+            "Hızlı / Dengeli / Güvenli 3 alternatif ders planı oluşturur (kısıtları veritabanı doğrular)"
         )
         btn_ai_plan.clicked.connect(self.program_onerisi_goster)
         ust.addWidget(btn_ai_plan)
 
-        btn_takvim = QPushButton("📅  Tam Ekran Çakışma Matrisi")
+        btn_takvim = QPushButton("  Çakışma Matrisi")
+        btn_takvim.setIcon(svg_ikon("takvim", aktif_palet()["ikincil_metin"], 16))
+        btn_takvim.setIconSize(QSize(16, 16))
+        btn_takvim.setToolTip("Tam Ekran Haftalık Ders Programı ve Saat Çakışma Matrisi")
         btn_takvim.setObjectName("IkincilBtn")
         btn_takvim.clicked.connect(self.haftalik_program_goster)
         ust.addWidget(btn_takvim)
 
-        btn_kesin = QPushButton("✔  Sepeti Kesinleştir (Ctrl+Enter)")
+        btn_kesin = QPushButton("✔  Sepeti Kesinleştir")
+        btn_kesin.setToolTip("Sepetteki tüm dersleri danışman onayına gönderir (Kısayol: Ctrl+Enter)")
         btn_kesin.setObjectName("BirincilBtn")
         btn_kesin.clicked.connect(self.hepsini_kesinlestir)
         ust.addWidget(btn_kesin)
 
-        btn_yenile = QPushButton("↻  Yenile (F5)")
+        btn_yenile = QPushButton("↻  Yenile")
+        btn_yenile.setToolTip("Şube ve kayıt listesini yeniler (Kısayol: F5)")
         btn_yenile.setObjectName("IkincilBtn")
         btn_yenile.clicked.connect(self.yenile)
         ust.addWidget(btn_yenile)
         self.lay.addLayout(ust)
 
-        # Ana Dikey Bölücü: Üstte (Sol %60 Şubeler + Sağ %40 Haftalık Program), Altta Sekmeli Kayıtlarım
         ana_splitter = QSplitter(Qt.Vertical)
 
         ust_bolge = QWidget()
@@ -486,14 +104,17 @@ class OgrenciDersSecimi(QWidget):
         sol_lay.setSpacing(8)
 
         arama_lay = QHBoxLayout()
-        lbl_acik = QLabel("<b>Açık Şubeler (Üzerine gelerek programda önizleyin)</b>")
+        lbl_acik = QLabel("<b>Açık Şubeler</b>")
+        lbl_acik.setToolTip(
+            "Şube satırlarının üzerine gelerek sağdaki haftalık programda saatleri ve olası çakışmaları önizleyebilirsiniz."
+        )
         arama_lay.addWidget(lbl_acik)
-        self.ai_sube_rozet = AIRozet(guven=89)
+        self.ai_sube_rozet = AIRozet()
         arama_lay.addWidget(self.ai_sube_rozet)
         arama_lay.addWidget(AIDemoEtiket())
         arama_lay.addStretch()
         self.txt_ara = QLineEdit()
-        self.txt_ara.setPlaceholderText("🔍 Ders kodu, adı veya öğretim üyesi ara...")
+        self.txt_ara.setPlaceholderText("Ders kodu, adı veya öğretim üyesi ara...")
         self.txt_ara.setMinimumWidth(220)
         self.txt_ara.textChanged.connect(self.sube_filtrele)
         arama_lay.addWidget(self.txt_ara)
@@ -505,11 +126,11 @@ class OgrenciDersSecimi(QWidget):
                 "Kod",
                 "Ders Adı",
                 "AKTS",
-                "Şb",
+                "Şube",
                 "Öğretim Üyesi",
                 "Saatler",
-                "✦ Tahmini Başarı %",
-                "Durum Rozeti & Neden",
+                "Tahmini Başarı %",
+                "Durum Rozeti ve Neden",
                 "İşlem",
             ]
         )
@@ -522,9 +143,9 @@ class OgrenciDersSecimi(QWidget):
         self.tbl_subeler.cellEntered.connect(self._sube_uzerine_gelindi)
         self.tbl_subeler.viewport().installEventFilter(self)
         sol_lay.addWidget(self.tbl_subeler, 1)
-        ust_h.addWidget(sol_kart, 6)  # %60
+        ust_h.addWidget(sol_kart, 6)
 
-        # SAĞ %40: Haftalık Ders Programı (Önizleme + Çapraz Tarama Destekli)
+        # SAĞ %40: Haftalık Ders Programı
         sag_kart = QFrame()
         sag_kart.setObjectName("PortalKart")
         sag_lay = QVBoxLayout(sag_kart)
@@ -535,7 +156,7 @@ class OgrenciDersSecimi(QWidget):
         prog_ust.addWidget(QLabel("<b>Haftalık Ders Programı (5×8)</b>"))
         prog_ust.addStretch()
         self.lbl_onizleme_ipucu = QLabel("Şube üzerine gelin: %40 gölge | Çakışma: ▨ taralı")
-        self.lbl_onizleme_ipucu.setStyleSheet("color: #475569; font-size: 8.5pt;")
+        self.lbl_onizleme_ipucu.setStyleSheet(f"color: {aktif_palet()['ikincil_metin']}; font-size: 8.5pt;")
         prog_ust.addWidget(self.lbl_onizleme_ipucu)
         sag_lay.addLayout(prog_ust)
 
@@ -546,20 +167,22 @@ class OgrenciDersSecimi(QWidget):
         self.tbl_prog.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_prog.setEditTriggers(QTableWidget.NoEditTriggers)
         sag_lay.addWidget(self.tbl_prog, 1)
-        ust_h.addWidget(sag_kart, 4)  # %40
+        ust_h.addWidget(sag_kart, 4)
 
         ana_splitter.addWidget(ust_bolge)
 
-        # ALT BÖLGE: Sekmeli 'Kayıtlarım' + Boş Durum Mesajı
+        # ALT BÖLGE: Sekmeli 'Kayıtlarım'
         alt_sekme_kap = QWidget()
         alt_lay = QVBoxLayout(alt_sekme_kap)
         alt_lay.setContentsMargins(0, 0, 0, 0)
         alt_lay.setSpacing(6)
 
-        self.lbl_bos_sepet = QLabel(f"ℹ️  {HATA_SABLONLARI['BOS_SEPET']}")
+        pal_ilk = aktif_palet()
+        self.lbl_bos_sepet = QLabel(f"•  {HATA_SABLONLARI['BOS_SEPET']}")
         self.lbl_bos_sepet.setAlignment(Qt.AlignCenter)
         self.lbl_bos_sepet.setStyleSheet(
-            "background-color: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; "
+            f"background-color: {pal_ilk['uyari_zemin']}; color: {pal_ilk['uyari_metin']}; "
+            f"border: 1px solid {pal_ilk['uyari_metin']}; "
             "border-radius: 6px; padding: 8px 12px; font-weight: 600;"
         )
         alt_lay.addWidget(self.lbl_bos_sepet)
@@ -569,9 +192,9 @@ class OgrenciDersSecimi(QWidget):
         self.tbl_sepet_filtre = self._kayit_tablosu_olustur()
         self.tbl_onayli_filtre = self._kayit_tablosu_olustur()
 
-        self.sekme_kayitlar.addTab(self.tbl_kayit, "📋 Tüm Kayıtlarım (0)")
-        self.sekme_kayitlar.addTab(self.tbl_sepet_filtre, "🛒 Sepetim (0)")
-        self.sekme_kayitlar.addTab(self.tbl_onayli_filtre, "✔ Kesinleşen / Onaylı (0)")
+        self.sekme_kayitlar.addTab(self.tbl_kayit, svg_ikon("notlar", pal_ilk["vurgu"], 15), " Tüm Kayıtlarım (0)")
+        self.sekme_kayitlar.addTab(self.tbl_sepet_filtre, svg_ikon("sepet", pal_ilk["vurgu"], 15), " Sepetim (0)")
+        self.sekme_kayitlar.addTab(self.tbl_onayli_filtre, svg_ikon("onay", pal_ilk["basari_metin"], 15), " Kesinleşen / Onaylı (0)")
         alt_lay.addWidget(self.sekme_kayitlar, 1)
 
         ana_splitter.addWidget(alt_sekme_kap)
@@ -616,10 +239,6 @@ class OgrenciDersSecimi(QWidget):
         return super().eventFilter(obj, event)
 
     def _cakisma_detayi_bul(self, ders_kod: str, saatler_str: str) -> str:
-        """
-        Çakışan şube için kullanıcı dilinde mesaj üretir:
-        '{ders}, {gun} {saat}. saatte {diger} ile çakışıyor.'
-        """
         for g_idx, s_idx, g_ad in saat_metni_coz(saatler_str):
             mevcut = self.dolu_slotlar.get((g_idx, s_idx))
             if mevcut:
@@ -630,10 +249,6 @@ class OgrenciDersSecimi(QWidget):
         return "Mevcut programla saat çakışması"
 
     def _onkosul_detayi_bul(self, ders_kod: str, neden_str: str) -> str:
-        """
-        Önkoşul eksiği için kullanıcı dilinde mesaj üretir:
-        '{ders} için önce {onkosul} dersini en az {harf} ile geçmelisiniz.'
-        """
         onkosul_kod = (neden_str or "").strip() or "önkoşul"
         return HATA_SABLONLARI["ONKOSUL_EKSIK"].format(
             ders=ders_kod, onkosul=onkosul_kod, harf="CC"
@@ -646,7 +261,6 @@ class OgrenciDersSecimi(QWidget):
         aktif_donem = baglam_meta.get("id")
         self.aktif_limit = int(baglam_meta.get("lim") or 30)
 
-        # Önce haftalık programdaki dolu slotları oku
         prog = self.db.sorgula("SELECT * FROM v_haftalik_program WHERE donem_id = %s", (aktif_donem,))
         self.dolu_slotlar.clear()
         for p in prog:
@@ -655,7 +269,6 @@ class OgrenciDersSecimi(QWidget):
             if 0 <= gun < 5 and 0 <= saat < 8:
                 self.dolu_slotlar[(gun, saat)] = (p["ders_kod"], p["durum"])
 
-        # Öğrencinin GNO, sınıf ve geçmişte başarısız olduğu dersleri oku (✦ AI Başarı % hesabı için)
         ana_ozet = self.db.tek_satir("SELECT * FROM v_ana_sayfa") or {}
         ogr_gno = float(ana_ozet["gno"]) if ana_ozet.get("gno") is not None else None
         ogr_sinif = int(ana_ozet.get("sinif") or 1)
@@ -670,7 +283,6 @@ class OgrenciDersSecimi(QWidget):
         self._kalinan_kodlar = kalinan_kodlar
         pal = aktif_palet()
 
-        # Açık şubeleri oku ve tabloya yerleştir
         self.subeler_veri = self.db.sorgula(
             "SELECT * FROM v_acik_subeler WHERE donem_id = %s ORDER BY ders_kod, sube_no", (aktif_donem,)
         )
@@ -689,7 +301,6 @@ class OgrenciDersSecimi(QWidget):
             self.tbl_subeler.setItem(r, 4, QTableWidgetItem(s["hoca"]))
             self.tbl_subeler.setItem(r, 5, QTableWidgetItem(s["saatler"]))
 
-            # ✦ Tahmini Başarı % sütunu (AI önerisi, karar vermez)
             tahmin = ders_basari_tahmini_hesapla(
                 ders_kod=str(s["ders_kod"]),
                 ders_ad=str(s["ders_ad"]),
@@ -701,7 +312,7 @@ class OgrenciDersSecimi(QWidget):
             )
             s["tahmini_basari_yuzde"] = tahmin.basari_yuzde
             s["tahmini_basari_gerekce"] = tahmin.gerekce
-            it_ai = QTableWidgetItem(f"✦ %{tahmin.basari_yuzde} ({tahmin.seviye})")
+            it_ai = QTableWidgetItem(f"%{tahmin.basari_yuzde} ({tahmin.seviye})")
             it_ai.setTextAlignment(Qt.AlignCenter)
             it_ai.setBackground(QBrush(QColor(pal["ai_rozet_zemin"])))
             it_ai.setForeground(QBrush(QColor(pal["ai_rozet_metin"])))
@@ -710,7 +321,7 @@ class OgrenciDersSecimi(QWidget):
             it_ai.setFont(f_ai)
             it_ai.setToolTip(
                 f"{tahmin.gerekce}\n"
-                f"✦ AI · model v1 · güven %{tahmin.guven} · demo verisi (Yalnızca öneri, kısıtları DB doğrular)"
+                f"AI - model v1 - güven %{tahmin.guven} - demo verisi (yalnızca öneri, kısıtları veritabanı doğrular)"
             )
             self.tbl_subeler.setItem(r, 6, it_ai)
 
@@ -730,7 +341,7 @@ class OgrenciDersSecimi(QWidget):
             item_d.setFont(f_bold)
             self.tbl_subeler.setItem(r, 7, item_d)
 
-            btn = QPushButton("➕ Sepete Ekle" if durum == "alinabilir" else "—")
+            btn = QPushButton("+ Sepete Ekle" if durum == "alinabilir" else "—")
             btn.setObjectName("BirincilBtn" if durum == "alinabilir" else "IkincilBtn")
             btn.setEnabled(durum == "alinabilir")
             sube_id = s["sube_id"]
@@ -739,7 +350,6 @@ class OgrenciDersSecimi(QWidget):
 
         self.tbl_subeler.resizeColumnsToContents()
 
-        # Kayıtlarımı oku ve 3 sekmeli tabloya doldur
         kayitlar = self.db.sorgula(
             "SELECT * FROM v_kayitlarim WHERE donem_id = %s ORDER BY kayit_id", (aktif_donem,)
         )
@@ -749,21 +359,17 @@ class OgrenciDersSecimi(QWidget):
         self._kayit_tablosu_doldur(self.tbl_sepet_filtre, sepet_list)
         self._kayit_tablosu_doldur(self.tbl_onayli_filtre, onay_list)
 
-        self.sekme_kayitlar.setTabText(0, f"📋 Tüm Kayıtlarım ({len(kayitlar)})")
-        self.sekme_kayitlar.setTabText(1, f"🛒 Sepetim ({len(sepet_list)})")
-        self.sekme_kayitlar.setTabText(2, f"✔ Kesinleşen / Onaylı ({len(onay_list)})")
+        self.sekme_kayitlar.setTabText(0, f" Tüm Kayıtlarım ({len(kayitlar)})")
+        self.sekme_kayitlar.setTabText(1, f" Sepetim ({len(sepet_list)})")
+        self.sekme_kayitlar.setTabText(2, f" Kesinleşen / Onaylı ({len(onay_list)})")
 
-        # Boş durum (sepet) görünürlüğü
         aktif_kayit_var = any(k["durum"] in ("sepet", "onay_bekliyor", "onayli") for k in kayitlar)
         self.lbl_bos_sepet.setVisible(not aktif_kayit_var)
 
-        # Sabit AKTS çubuğunu güncelle
         self.secili_akts = sum(
             int(k["akts"]) for k in kayitlar if k["durum"] in ("sepet", "onay_bekliyor", "onayli")
         )
         self._akts_cubugu_guncelle(self.secili_akts, self.aktif_limit)
-
-        # Haftalık programı çiz
         self._programi_ciz(onizleme_sube=None)
 
     def _kayit_tablosu_doldur(self, tbl: QTableWidget, satirlar: list[dict]):
@@ -831,7 +437,6 @@ class OgrenciDersSecimi(QWidget):
         if 0 <= row < len(self.subeler_veri):
             sube = self.subeler_veri[row]
             self._programi_ciz(onizleme_sube=sube)
-            # AKTS çubuğunda şube eklendiğinde oluşacak toplamı da önizle
             if sube.get("durum") == "alinabilir":
                 aday_toplam = self.secili_akts + int(sube.get("akts") or 0)
                 self._akts_cubugu_guncelle(aday_toplam, self.aktif_limit)
@@ -839,18 +444,18 @@ class OgrenciDersSecimi(QWidget):
                 self._akts_cubugu_guncelle(self.secili_akts, self.aktif_limit)
 
     def _programi_ciz(self, onizleme_sube: dict | None = None):
-        """
-        Sağdaki 5x8 haftalık programı çizer.
-        - Mevcut kayıtlı/sepetteki dersleri gösterir.
-        - onizleme_sube verilirse:
-          * Boş hücrelerde %40 saydam gölge (QColor(37, 99, 235, 102)) olarak önizler.
-          * Dolu hücreyle çakışıyorsa kırmızı çapraz taramalı (Qt.BDiagPattern) olarak gösterir.
-        """
         self.tbl_prog.clearContents()
+        durum_kisa_etiket = {
+            "onayli": "Onaylı",
+            "onay_bekliyor": "Onay Bekliyor",
+            "sepet": "Sepette",
+        }
         for (gun, saat), (kod, durum) in self.dolu_slotlar.items():
-            bg, fg, _ = rozet_formatla(durum)
+            bg, fg, tam_etiket = rozet_formatla(durum)
             ikon = DURUM_ROZETLERI.get(durum, {}).get("ikon", "✔")
-            hucre = QTableWidgetItem(f"{ikon} {kod}\n({durum})")
+            kisa = durum_kisa_etiket.get(durum, tam_etiket)
+            hucre = QTableWidgetItem(f"{ikon} {kod}\n({kisa})")
+            hucre.setToolTip(f"{kod} — {tam_etiket}")
             hucre.setBackground(QBrush(QColor(bg)))
             hucre.setForeground(QBrush(QColor(fg)))
             hucre.setTextAlignment(Qt.AlignCenter)
@@ -870,22 +475,22 @@ class OgrenciDersSecimi(QWidget):
                 continue
             mevcut = self.dolu_slotlar.get((g_idx, s_idx))
             if mevcut and mevcut[0] != onizleme_kod:
-                # ÇAKIŞMA: Kırmızı çapraz taramalı (Qt.BDiagPattern)
-                hucre = QTableWidgetItem(f"✖ ÇAKIŞMA\n{mevcut[0]} ⚡ {onizleme_kod}")
-                tarama = QBrush(QColor("#B91C1C"), Qt.BDiagPattern)
+                pal = aktif_palet()
+                hucre = QTableWidgetItem(f"✖ ÇAKIŞMA\n{mevcut[0]} / {onizleme_kod}")
+                tarama = QBrush(QColor(pal["hata_metin"]), Qt.BDiagPattern)
                 hucre.setBackground(tarama)
-                hucre.setForeground(QBrush(QColor("#B91C1C")))
+                hucre.setForeground(QBrush(QColor(pal["hata_metin"])))
                 hucre.setTextAlignment(Qt.AlignCenter)
                 f = QFont()
                 f.setBold(True)
                 hucre.setFont(f)
                 self.tbl_prog.setItem(s_idx, g_idx, hucre)
             elif not mevcut:
-                # ÜZERİNE GELİNCE ÖNİZLEME: %40 saydam gölge
-                hucre = QTableWidgetItem(f"👁️ {onizleme_kod}\n(Önizleme)")
-                golge_renk = QColor(37, 99, 235, 102)  # %40 saydam vurgu mavisi
+                pal = aktif_palet()
+                hucre = QTableWidgetItem(f"• {onizleme_kod}\n(Önizleme)")
+                golge_renk = QColor(37, 99, 235, 102)
                 hucre.setBackground(QBrush(golge_renk))
-                hucre.setForeground(QBrush(QColor("#1E3A8A")))
+                hucre.setForeground(QBrush(QColor(pal["vurgu"])))
                 hucre.setTextAlignment(Qt.AlignCenter)
                 self.tbl_prog.setItem(s_idx, g_idx, hucre)
 
@@ -958,22 +563,23 @@ class OgrenciDersSecimi(QWidget):
         from PySide6.QtWidgets import QDialog
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("📅 Haftalık Ders Programı ve Saat Çakışma Matrisi")
+        dlg.setWindowTitle("Haftalık Ders Programı ve Saat Çakışma Matrisi")
         dlg.resize(940, 580)
         lay = QVBoxLayout(dlg)
         lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(12)
 
-        baslik = QLabel("<b>Haftalık Ders Programı Zaman Çizelgesi (Seçilen & Açık Şubeler)</b>")
+        pal = aktif_palet()
+        baslik = QLabel("<b>Haftalık Ders Programı Zaman Çizelgesi (Seçilen ve Açık Şubeler)</b>")
         baslik.setObjectName("SayfaBaslik")
         lay.addWidget(baslik)
 
         lejant = QHBoxLayout()
         for bg, fg, metin in [
-            ("#15803D", "#FFFFFF", "✔ Kayıtlı / Onaylı Dersim"),
-            ("#DBEAFE", "#2563EB", "🛒 Sepetteki Dersim"),
-            ("#FEF3C7", "#92400E", "⏳ Açık Şube (Seçilebilir)"),
-            ("#FEE2E2", "#B91C1C", "✖ Saat Çakışması (Çapraz Taralı)"),
+            (pal["basari_zemin"], pal["basari_metin"], "✔ Kayıtlı / Onaylı Dersim"),
+            (pal["secili_zemin"], pal["vurgu"], "• Sepetteki Dersim"),
+            (pal["uyari_zemin"], pal["uyari_metin"], "Açık Şube (Seçilebilir)"),
+            (pal["hata_zemin"], pal["hata_metin"], "✖ Saat Çakışması (Çapraz Taralı)"),
         ]:
             lbl = QLabel(metin)
             lbl.setStyleSheet(
@@ -1013,9 +619,9 @@ class OgrenciDersSecimi(QWidget):
             for g_idx, s_idx, _ in saat_metni_coz(saat_metin):
                 mevcut = dolu_hucreler.get((s_idx, g_idx))
                 if mevcut and mevcut != kod:
-                    it = QTableWidgetItem(f"✖ {mevcut} ⚡ {kod}\n(Çakışıyor)")
-                    it.setBackground(QBrush(QColor("#B91C1C"), Qt.BDiagPattern))
-                    it.setForeground(QBrush(QColor("#B91C1C")))
+                    it = QTableWidgetItem(f"✖ {mevcut} / {kod}\n(Çakışıyor)")
+                    it.setBackground(QBrush(QColor(pal["hata_metin"]), Qt.BDiagPattern))
+                    it.setForeground(QBrush(QColor(pal["hata_metin"])))
                     f = QFont()
                     f.setBold(True)
                     it.setFont(f)
@@ -1023,8 +629,8 @@ class OgrenciDersSecimi(QWidget):
                     grid.setItem(s_idx, g_idx, it)
                 elif not grid.item(s_idx, g_idx):
                     it = QTableWidgetItem(f"{kod}\n{ad[:18]}")
-                    it.setBackground(QBrush(QColor("#FEF3C7")))
-                    it.setForeground(QBrush(QColor("#92400E")))
+                    it.setBackground(QBrush(QColor(pal["uyari_zemin"])))
+                    it.setForeground(QBrush(QColor(pal["uyari_metin"])))
                     it.setTextAlignment(Qt.AlignCenter)
                     grid.setItem(s_idx, g_idx, it)
 
@@ -1047,14 +653,14 @@ class OgrenciDersSecimi(QWidget):
         )
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("✦ AI Ders Programı Önerisi — 3 Alternatif Plan Kartı")
+        dlg.setWindowTitle("AI Ders Programı Önerisi - 3 Alternatif Plan Kartı")
         dlg.resize(1060, 560)
         ana_lay = QVBoxLayout(dlg)
         ana_lay.setContentsMargins(18, 16, 18, 16)
         ana_lay.setSpacing(12)
 
         ust = QHBoxLayout()
-        baslik = QLabel("<b>✦  Bana Uygun Programı Öner — 3 Alternatif Plan (Hızlı / Dengeli / Güvenli)</b>")
+        baslik = QLabel("<b>Bana Uygun Programı Öner - 3 Alternatif Plan (Hızlı / Dengeli / Güvenli)</b>")
         baslik.setObjectName("SayfaBaslik")
         ust.addWidget(baslik)
         ust.addStretch()
@@ -1097,7 +703,6 @@ class OgrenciDersSecimi(QWidget):
             lbl_alt.setWordWrap(True)
             k_lay.addWidget(lbl_alt)
 
-            # Metrik rozet satırı
             metrik_lay = QHBoxLayout()
             metrik_lay.setSpacing(6)
             lbl_akts_hap = QLabel(
@@ -1109,7 +714,7 @@ class OgrenciDersSecimi(QWidget):
             )
             metrik_lay.addWidget(lbl_akts_hap)
 
-            lbl_basari_hap = QLabel(f"✦ Ort. Başarı: %{kart_veri.ortalama_basari_yuzde}")
+            lbl_basari_hap = QLabel(f"Ort. Başarı: %{kart_veri.ortalama_basari_yuzde}")
             lbl_basari_hap.setStyleSheet(
                 f"background-color: {pal['ai_rozet_zemin']}; color: {pal['ai_rozet_metin']}; "
                 f"border: 1px solid {pal['ai_kenar']}; border-radius: 6px; padding: 3px 8px; font-weight: 700; font-size: 8.5pt;"
@@ -1118,7 +723,6 @@ class OgrenciDersSecimi(QWidget):
             metrik_lay.addStretch()
             k_lay.addLayout(metrik_lay)
 
-            # Gerekçe cümlesi
             lbl_gerekce = QLabel(kart_veri.gerekce)
             lbl_gerekce.setWordWrap(True)
             lbl_gerekce.setStyleSheet(
@@ -1127,9 +731,8 @@ class OgrenciDersSecimi(QWidget):
             )
             k_lay.addWidget(lbl_gerekce)
 
-            # Önerilen şubeler tablosu
             tbl = QTableWidget(len(kart_veri.subeler), 4)
-            tbl.setHorizontalHeaderLabels(["Kod", "Ders Adı", "AKTS", "✦ Başarı %"])
+            tbl.setHorizontalHeaderLabels(["Kod", "Ders Adı", "AKTS", "Başarı %"])
             tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
             tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
             tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
@@ -1156,7 +759,7 @@ class OgrenciDersSecimi(QWidget):
             k_lay.addWidget(tbl, 1)
 
             btn_uygula = AIDugme(
-                f"✦  {kart_veri.baslik.split()[1]} Planı Sepete Ekle ({len(kart_veri.subeler)} Ders)"
+                f"{kart_veri.baslik.split()[0]} Planı Sepete Ekle ({len(kart_veri.subeler)} Ders)"
             )
             btn_uygula.setEnabled(len(kart_veri.subeler) > 0)
             btn_uygula.clicked.connect(lambda _, kv=kart_veri, d=dlg: self._plani_sepete_uygula(kv, d))
@@ -1193,7 +796,7 @@ class OgrenciDersSecimi(QWidget):
         else:
             QMessageBox.information(
                 self,
-                "✦ Plan Sepete Eklendi",
+                "Plan Sepete Eklendi",
                 f"{kart.baslik} kapsamındaki {eklenen} ders (+{kart.eklenen_akts} AKTS) sepetinize eklendi.\n"
                 "Danışman onayına göndermek için 'Sepeti Kesinleştir' düğmesini kullanabilirsiniz.",
             )
