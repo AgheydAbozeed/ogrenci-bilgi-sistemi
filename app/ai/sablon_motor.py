@@ -1,13 +1,4 @@
-"""
-✦ Niyet Sınıflandırıcı ve Şablonlu SQL Sorgu Motoru (Çevrimdışı / LLM'siz).
-
-Kullanıcının doğal dildeki sorusunu:
-  1. Türkçe karakter ve noktalama normalize ederek anahtar kelime/kalıp puanlamasıyla sınıflandırır.
-  2. Yalnızca kullanıcının aktif rolünün izinli görünümlerinden (`v_danisanlarim`,
-     `v_acik_subeler`, `fn_en_erken_mezuniyet_ben()` vb.) salt-okunur bir SQL sorgusuna çevirir.
-  3. Sorguyu `guvenli_sorgu_calistir` ile READ ONLY işlemde çalıştırır.
-  4. Sonucu **tablo + tam iki cümlelik özet** + kullanılan SQL + güven yüzdesi olarak döndürür.
-"""
+"""Niyet sınıflandırıcı ve şablonlu salt-okunur SQL sorgu motoru."""
 from __future__ import annotations
 
 import re
@@ -506,11 +497,8 @@ def niyet_siniflandir(soru: str, rol: str) -> tuple[NiyetSablonu, int]:
             en_iyi_puan = puan
             en_iyi_sablon = sablon
 
-    if en_iyi_puan <= 0:
-        guven = 68
-    else:
-        guven = min(96, 74 + en_iyi_puan * 3)
-    return en_iyi_sablon, guven
+    karar_marji = min(100, max(0, int(round((max(0, en_iyi_puan) / 24.0) * 100))))
+    return en_iyi_sablon, karar_marji
 
 
 class SablonSorguMotoru:

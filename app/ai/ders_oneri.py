@@ -1,17 +1,4 @@
-"""
-✦ Ders Seçiminde AI Önerisi: Şube Başarı Olasılığı Tahmincisi ve 3 Plan Kartı (Hızlı / Dengeli / Güvenli).
-
-İlkeler:
-  1. AI yalnızca öneri, tahmini başarı yüzdesi (%35–%98) ve 3 alternatif ders planı
-     (Hızlı / Dengeli / Güvenli) üretir; kısıt kontrolü (AKTS sınırı, önkoşul,
-     saat çakışması, kontenjan) tamamen PostgreSQL fonksiyonlarında
-     (`fn_sepete_ekle`, `fn_kesinlestir_hepsi`) kalır.
-  2. Her tahmin açıklanabilir lojistik kalibrasyonla hesaplanır:
-       - Öğrencinin mevcut GNO'su (ve yönetmelikteki asgari mezuniyet GNO eşiği)
-       - Dersin sınıf düzeyi (1xx/2xx/3xx/4xx), türü (zorunlu çekirdek vs seçmeli) ve AKTS yükü
-       - Öğrencinin dersi daha önce alıp başarısız olup olmadığı (tekrar dersi etkisi)
-  3. Tüm çıktılar `✦ AI · model v1 · güven %NN` ve `demo verisi` kimliğini taşır.
-"""
+"""Ders seçiminde şube başarı olasılığı tahmini ve alternatif ders planı üretimi."""
 from __future__ import annotations
 
 import math
@@ -46,7 +33,7 @@ class DersBasariTahmini:
 @dataclass(frozen=True)
 class ProgramPlanKarti:
     kod: str                       # 'hizli' | 'dengeli' | 'guvenli'
-    baslik: str                    # '⚡ Hızlı Plan' | '⚖️ Dengeli Plan' | '🛡️ Güvenli Plan'
+    baslik: str                    # 'Hızlı Plan' | 'Dengeli Plan' | 'Güvenli Plan'
     alt_baslik: str
     subeler: list[dict] = field(default_factory=list)
     eklenen_akts: int = 0
@@ -136,8 +123,8 @@ def ders_basari_tahmini_hesapla(
     else:
         neden_ek = f"{ders_sinifi}. sınıf düzeyi ve {akts_int} AKTS yükü mevcut GNO ({gno:.2f}) ile uyumludur"
 
-    gerekce = f"✦ AI Tahmini (%{yuzde} · {seviye}): {ders_kod} için {neden_ek}."
-    guven = max(82, min(95, 86 + (3 if ogrenci_gno is not None else 0)))
+    gerekce = f"AI Tahmini (%{yuzde} - {seviye}): {ders_kod} için {neden_ek}."
+    karar_marji = int(round(abs(olasilik - 0.5) * 200))
     return DersBasariTahmini(
         ders_kod=ders_kod,
         ders_ad=ders_ad,
@@ -146,7 +133,7 @@ def ders_basari_tahmini_hesapla(
         basari_yuzde=yuzde,
         seviye=seviye,
         gerekce=gerekce,
-        guven=guven,
+        guven=karar_marji,
         model_surum=RISK_MODEL_SURUM,
     )
 
@@ -352,21 +339,21 @@ def uc_plan_karti_olustur(
     return [
         _kart_olustur(
             "hizli",
-            "⚡ Hızlı Mezuniyet Planı",
+            "Hızlı Mezuniyet Planı",
             "Kredi sınırına yakın maksimum ilerleme ve zorunlu ders önceliği",
             hizli_secim,
             "Mezuniyet süresini kısaltmak için zorunlu çekirdek derslere ve AKTS üst sınırına öncelik verildi.",
         ),
         _kart_olustur(
             "dengeli",
-            "⚖️ Dengeli İlerleme Planı",
+            "Dengeli İlerleme Planı",
             "Zorunlu çekirdek dersler ile yüksek başarılı seçmeli dengesi",
             dengeli_secim,
             "Dönem içi iş yükünü dengelemek üzere çekirdek dersler ile yüksek başarı olasılıklı seçmeliler harmanlandı.",
         ),
         _kart_olustur(
             "guvenli",
-            "🛡️ Güvenli GNO Planı",
+            "Güvenli GNO Planı",
             "En yüksek tahmini başarı yüzdesi ve kontrollü AKTS yükü",
             guvenli_secim,
             "GNO'yu korumak ve yükseltmek amacıyla tahmini başarı yüzdesi en yüksek derslerle kontrollü bir yük oluşturuldu.",

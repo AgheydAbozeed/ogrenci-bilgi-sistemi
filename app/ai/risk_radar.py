@@ -1,14 +1,4 @@
-"""
-✦ Danışman Paneli Dairesel Risk Radarı ve En Etkili 3 Neden Çubukları.
-
-Bileşenler:
-  * DaireselRiskGostergesi : 0–100% arası risk olasılığını renk kodlu (yeşil/sarı/kırmızı)
-                             dairesel yay (arc) olarak çizer.
-  * NedenKatkiCubugu       : Tek bir özelliğin riske etkisini yatay çubuk olarak çizer
-                             (riski artıran kırmızı +, azaltan yeşil -).
-  * RiskRadariKarti        : ✦ AI rozeti + demo verisi etiketi + dairesel gösterge +
-                             en etkili 3 nedenin yatay çubukları.
-"""
+"""Danışman paneli dairesel risk radarı ve neden katkı çubukları."""
 from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
@@ -27,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from app.ai.kimlik import AIDemoEtiket, AIRozet
 from app.ai.risk_motor import RiskNedenKatkisi, RiskTahminSonucu, lojistik_risk_hesapla
-from app.stil import aktif_palet
+from app.tema import aktif_palet
 
 
 def _risk_renkleri(skor: float, koyu: bool = False) -> tuple[str, str]:
@@ -185,10 +175,9 @@ class RiskRadariKarti(QFrame):
         ana.setContentsMargins(14, 12, 14, 12)
         ana.setSpacing(10)
 
-        # Üst başlık + ✦ AI rozeti + demo verisi etiketi
         ust = QHBoxLayout()
         ust.setSpacing(6)
-        self.lbl_baslik = QLabel("<b>✦  Akademik Risk Radarı ve En Etkili 3 Neden</b>")
+        self.lbl_baslik = QLabel("<b>Akademik Risk Radarı ve En Etkili 3 Neden</b>")
         ust.addWidget(self.lbl_baslik)
         ust.addStretch()
         self.rozet = AIRozet()
@@ -235,7 +224,7 @@ class RiskRadariKarti(QFrame):
         w_lay.setSpacing(6)
 
         w_ust = QHBoxLayout()
-        lbl_w_baslik = QLabel("<b>✦  Ne Değişirse? (Canlı Risk Simülasyonu)</b>")
+        lbl_w_baslik = QLabel("<b>Ne Değişirse? (Canlı Risk Simülasyonu)</b>")
         lbl_w_baslik.setStyleSheet(f"color: {p['ai_rozet_metin']}; font-size: 9pt; border: none;")
         w_ust.addWidget(lbl_w_baslik)
         w_ust.addStretch()
@@ -244,7 +233,7 @@ class RiskRadariKarti(QFrame):
         self.lbl_fark.setStyleSheet(f"color: {p['ikincil_metin']}; font-size: 8.5pt; font-weight: 600; border: none;")
         w_ust.addWidget(self.lbl_fark)
 
-        self.btn_sifirla = QPushButton("↺ Gerçek Değerlere Dön")
+        self.btn_sifirla = QPushButton("Gerçek Değerlere Dön")
         self.btn_sifirla.setObjectName("IkincilBtn")
         self.btn_sifirla.setCursor(Qt.PointingHandCursor)
         self.btn_sifirla.setFixedHeight(24)
@@ -302,7 +291,7 @@ class RiskRadariKarti(QFrame):
                 cubuk.setVisible(False)
 
     def sonuc_goster(self, ad_soyad: str, sonuc: RiskTahminSonucu, ogrenci_verisi: dict | None = None):
-        self.lbl_baslik.setText(f"<b>✦  {ad_soyad} — Akademik Risk Radarı</b>")
+        self.lbl_baslik.setText(f"<b>{ad_soyad} - Akademik Risk Radarı</b>")
         self._taban_yuzde = sonuc.yuzde
         veri = ogrenci_verisi or {}
         self._taban_veri = {

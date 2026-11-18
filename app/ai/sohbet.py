@@ -1,19 +1,4 @@
-"""
-✦ AI Asistan Sohbet Balonu ve Yanıt Kartları (DBMS Odaklı Salt-Okunur Sorgu Asistanı).
-
-Özellikler:
-  * Sağ altta kurumsal arayüzle uyumlu, kompakt "✦ AI Asistan" düğmesi.
-  * Tıklanınca açılan, OBS PortalKart tasarım diliyle tam uyumlu sorgu paneli.
-  * Rol bazında 2x2 grid halinde hazır soru düğmeleri:
-      - "GNO'su 2'nin altındaki danışanlarım kimler?"
-      - "Bu dönem hangi dersleri alabilirim?"
-      - "Ne zaman mezun olurum?"
-  * Her yanıtta:
-      - "✦ AI · model v1 · güven %NN" rozeti + "demo verisi" etiketi
-      - İki cümlelik özet açıklama
-      - Sonuç tablosu (QTableWidget)
-      - "Kullanılan SQL'i göster" açılır/kapanır düğmesi ve salt-okunur SQL kutusu
-"""
+"""AI Asistan sorgu paneli ve yanıt kartları (salt-okunur görünüm sorgusu)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt
@@ -38,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from app.ai.kimlik import AIDemoEtiket, AIDugme, AIRozet
 from app.ai.sablon_motor import AsistanYaniti, SablonSorguMotoru
-from app.stil import OLCULER, aktif_palet
+from app.tema import OLCULER, aktif_palet
 
 SUTUN_ETIKETLERI = {
     "ogrenci_no": "Öğrenci No",
@@ -174,14 +159,7 @@ QPlainTextEdit#AISqlKutu {{
 
 
 class AsistanYanitKarti(QFrame):
-    """
-    Tek bir soru-yanıt çiftini gösteren kurumsal kart:
-      - Soru başlığı
-      - ✦ AI rozeti + demo verisi etiketi
-      - İki cümlelik özet
-      - Sonuç tablosu
-      - 'Kullanılan SQL'i göster' düğmesi
-    """
+    """Tek bir soru-yanıt çiftini gösteren kart."""
 
     def __init__(self, soru: str, yanit: AsistanYaniti, parent: QWidget | None = None):
         super().__init__(parent)
@@ -201,7 +179,7 @@ class AsistanYanitKarti(QFrame):
         s_lay.addWidget(lbl_soru)
         yerlesim.addWidget(soru_cerceve)
 
-        # 2. Üst kimlik satırı: Başlık + ✦ AI rozeti + demo verisi
+        # 2. Üst kimlik satırı: Başlık, AI rozeti ve demo verisi etiketi
         ust = QHBoxLayout()
         ust.setSpacing(6)
         lbl_baslik = QLabel(f"<b>{yanit.baslik}</b>")
@@ -299,7 +277,7 @@ class AIAsistanPaneli(QFrame):
 
         ust_satir_1 = QHBoxLayout()
         ust_satir_1.setSpacing(8)
-        lbl_baslik = QLabel("<b>✦  AI Veritabanı Asistanı</b>")
+        lbl_baslik = QLabel("<b>AI Veritabanı Asistanı</b>")
         lbl_baslik.setStyleSheet("font-size: 11pt;")
         ust_satir_1.addWidget(lbl_baslik)
         ust_satir_1.addStretch()
@@ -310,7 +288,7 @@ class AIAsistanPaneli(QFrame):
         btn_temizle.clicked.connect(self.gecmisi_temizle)
         ust_satir_1.addWidget(btn_temizle)
 
-        btn_kapat = QPushButton("✕ Kapat")
+        btn_kapat = QPushButton("Kapat")
         btn_kapat.setObjectName("AISqlGosterBtn")
         btn_kapat.setCursor(Qt.PointingHandCursor)
         btn_kapat.clicked.connect(lambda: self._kapat_cb() if self._kapat_cb else self.hide())
@@ -407,7 +385,7 @@ class AIAsistanPaneli(QFrame):
         izgara = QGridLayout()
         izgara.setSpacing(6)
         for idx, ornek in enumerate(self.motor.ornek_sorular()):
-            btn = QPushButton(f"✦  {ornek}")
+            btn = QPushButton(ornek)
             btn.setObjectName("AIOneriCip")
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _, metin=ornek: self.soru_sor(metin))
@@ -442,7 +420,7 @@ class AIAsistanPaneli(QFrame):
                 self.kaydirma.verticalScrollBar().maximum()
             )
         except Exception as exc:
-            hata_lbl = QLabel(f"⚠️ Sorgu çalıştırılamadı: {exc}")
+            hata_lbl = QLabel(f"✖ Sorgu çalıştırılamadı: {exc}")
             hata_lbl.setWordWrap(True)
             hata_lbl.setStyleSheet(
                 f"background-color: {aktif_palet()['hata_zemin']}; "
@@ -453,10 +431,7 @@ class AIAsistanPaneli(QFrame):
 
 
 class AIAsistanKatmani(QObject):
-    """
-    Ana pencerenin sağ altına yerleşen kurumsal '✦ AI Asistan' düğmesi ve
-    açılır panel yöneticisi.
-    """
+    """Ana pencerede açılan AI Asistan panel yöneticisi."""
 
     def __init__(self, ust_pencere: QWidget, db):
         super().__init__(ust_pencere)
@@ -466,7 +441,7 @@ class AIAsistanKatmani(QObject):
         self.panel = AIAsistanPaneli(db, kapat_cb=self.ac_kapat, parent=ust_pencere)
         self.panel.hide()
 
-        self.balon = QPushButton("✦  AI Asistan", ust_pencere)
+        self.balon = QPushButton("AI Asistan", ust_pencere)
         self.balon.setObjectName("AISohbetBalonu")
         self.balon.setCursor(Qt.PointingHandCursor)
         self.balon.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
@@ -479,6 +454,7 @@ class AIAsistanKatmani(QObject):
         golge.setColor(QColor(91, 33, 182, 70))
         self.balon.setGraphicsEffect(golge)
         self.balon.clicked.connect(self.ac_kapat)
+        self.balon.hide()
 
         self.tema_yenile()
         self.ust.installEventFilter(self)
@@ -505,14 +481,14 @@ class AIAsistanKatmani(QObject):
     def ac_kapat(self):
         if self.panel.isVisible():
             self.panel.hide()
-            self.balon.setText("✦  AI Asistan")
+            self.balon.setText("AI Asistan")
         else:
             self.panel.cipleri_yenile()
             self.konumla()
             self.panel.show()
             self.panel.raise_()
             self.balon.raise_()
-            self.balon.setText("✕  Asistanı Kapat")
+            self.balon.setText("Asistanı Kapat")
             self.panel.txt_soru.setFocus()
 
     def konumla(self):
@@ -531,5 +507,5 @@ class AIAsistanKatmani(QObject):
         p_gen = min(600, max(480, int(gen * 0.52)))
         p_yuk = min(560, max(420, int(yuk * 0.72)))
         p_x = max(16, gen - p_gen - margin_sag)
-        p_y = max(12, b_y - p_yuk - 8)
+        p_y = max(56, yuk - p_yuk - margin_alt - 16)
         self.panel.setGeometry(QRect(p_x, p_y, p_gen, p_yuk))

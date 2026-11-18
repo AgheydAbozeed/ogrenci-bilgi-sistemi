@@ -1,14 +1,4 @@
-"""
-✦ Güvenli NL→SQL Çekirdeği: Şema Kataloğu, SQL Beyaz Liste Doğrulayıcısı ve Salt-Okunur Çalıştırıcı.
-
-İlkeler:
-  1. Yalnızca tek bir SELECT veya WITH ... SELECT ifadesine izin verilir.
-  2. DML/DDL/oturum komutları (INSERT, UPDATE, DELETE, DROP, SET, COPY, pg_sleep vb.) engellenir.
-  3. Sorgu yalnızca aktif rolün beyaz listesindeki görünüm (view) ve salt-okunur
-     değerlendirme fonksiyonlarına erişebilir; ham tablolara doğrudan erişim reddedilir.
-  4. Sorgu PostgreSQL'de READ ONLY işlem bloğunda, aktif rol + RLS bağlamıyla,
-     statement_timeout ve satır sınırıyla çalıştırılır.
-"""
+"""Şema kataloğu, SQL beyaz liste doğrulayıcısı ve salt-okunur sorgu çalıştırıcısı."""
 from __future__ import annotations
 
 import re
@@ -95,7 +85,8 @@ YASAKLI_ILISKILER: set[str] = {
     "bolum",
     "program",
     "mufredat",
-    "mufredat_grup",
+    "gereksinim_grubu",
+    "gereksinim_grubu_ders",
     "mufredat_ders",
     "ders",
     "onkosul",
@@ -117,16 +108,39 @@ YASAKLI_ILISKILER: set[str] = {
     "model_surum",
     "risk_tahmin",
     "pg_catalog",
+    "pg_shadow",
+    "pg_authid",
+    "pg_roles",
     "information_schema",
 }
 
 YASAKLI_ANAHTAR_KELIMELER = re.compile(
     r"\b("
-    r"INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|"
+    r"INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|INTO|EXPLAIN|"
     r"COPY|CALL|DO|EXECUTE|PREPARE|DEALLOCATE|VACUUM|ANALYZE|"
     r"SET|RESET|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|LOCK|LISTEN|NOTIFY|"
-    r"PG_SLEEP|PG_READ_FILE|PG_LS_DIR|LO_IMPORT|LO_EXPORT| SET_CONFIG"
+    r"PG_SLEEP|PG_READ_FILE|PG_LS_DIR|LO_IMPORT|LO_EXPORT|DBLINK|SET_CONFIG|"
+    r"PG_SHADOW|PG_AUTHID"
     r")\b",
+    re.IGNORECASE,
+)
+
+IZINLI_YERLESIK_FONKSIYONLAR: set[str] = {
+    "count",
+    "sum",
+    "avg",
+    "min",
+    "max",
+    "coalesce",
+    "round",
+    "nullif",
+    "lower",
+    "upper",
+    "cast",
+}
+
+FONKSIYON_CAGRISI_YAKALAYICI = re.compile(
+    r"\b([a-zA-Z_][a-zA-Z0-9_.]*)\s*\(",
     re.IGNORECASE,
 )
 
@@ -173,9 +187,10 @@ class SemaKatalogu:
 
 
 def _metin_sabitlerini_temizle(sql: str) -> str:
-    """Tırnak içi sabit metinleri ve yorumları silerek güvenli anahtar kelime taraması sağlar."""
+    """Tırnak içi sabit metinleri, dollar-quoted blokları ve yorumları silerek güvenli tarama sağlar."""
     s = re.sub(r"--[^\n]*", " ", sql)
     s = re.sub(r"/\*.*?\*/", " ", s, flags=re.DOTALL)
+    s = re.sub(r"\$([a-zA-Z0-9_]*)\$.*?\$\1\$", "''", s, flags=re.DOTALL)
     s = re.sub(r"'(?:''|[^'])*'", "''", s)
     return s
 
@@ -244,6 +259,23 @@ def sql_dogrula(sql: str, rol: str) -> str:
 
     if not bulunan_kaynaklar:
         raise SqlGuvenlikHatasi("Sorgu en az bir izinli görünümden veri okumalıdır.")
+
+    # SELECT veya WHERE içindeki tüm fonksiyon çağrılarını beyaz listeye göre denetle
+    sql_sozcukleri = {"in", "exists", "not", "and", "or", "as", "over", "filter", "within"}
+    for fn_eslesme in FONKSIYON_CAGRISI_YAKALAYICI.finditer(maskeli):
+        ham_fn = fn_eslesme.group(1).lower()
+        if "." in ham_fn:
+            sema, fn_ad = ham_fn.split(".", 1)
+            if sema != "public":
+                raise SqlGuvenlikHatasi(f"'{sema}' şemasındaki fonksiyonlara erişim izni yoktur.")
+        else:
+            fn_ad = ham_fn
+        if fn_ad in sql_sozcukleri or fn_ad in cte_adlari:
+            continue
+        if fn_ad not in izinli_fonksiyonlar and fn_ad not in IZINLI_YERLESIK_FONKSIYONLAR:
+            raise SqlGuvenlikHatasi(
+                f"'{fn_ad}()' fonksiyonu '{rol}' rolünün izin listesinde değil."
+            )
 
     return temiz
 
