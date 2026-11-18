@@ -1,18 +1,8 @@
-"""
-✦ AI Merkezi Sayfası: Model Kartı, Son Çalıştırma, Tahmin Sayısı, Risk Dağılımı Histogramı,
-Test Doğruluğu, Adalet Özeti ve "Skorları Yenile" İlerleme Animasyonu.
-
-İlkeler:
-  1. Tek ekranda modelin sürümü, eğitim kaynağı, son çalıştırma zamanı, tahmin sayısı,
-     risk dağılımı histogramı, doğruluk/kalibrasyon metrikleri ve adalet özeti sunulur.
-  2. "✦ Skorları Yenile" düğmesi aşamalı ilerleme animasyonuyla (`QTimer` + `QProgressBar`)
-     tüm öğrencileri yeniden skorlar ve PostgreSQL `model_surum` + `risk_tahmin`
-     tablolarına kaydeder.
-  3. Tüm bileşenler `✦ AI · model v1 · güven %NN` ve `demo verisi` kimliğini taşır.
-"""
+"""AI Merkezi ekranı: model kartı, risk dağılımı histogramı, kalibrasyon ve adalet özeti."""
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
@@ -39,7 +29,7 @@ from app.ai.risk_motor import (
     lojistik_risk_hesapla,
     model_degerlendirme_metrikleri,
 )
-from app.stil import OLCULER, aktif_palet
+from app.tema import OLCULER, aktif_palet
 
 
 class RiskDagilimHistogrami(QWidget):
@@ -159,22 +149,14 @@ class RiskDagilimHistogrami(QWidget):
 
 
 class AIMerkeziEkrani(QWidget):
-    """
-    Danışman ve Sistem Yöneticisi için tek ekranlık AI Merkezi:
-      - Model kartı (sürüm, algoritma, özellikler, kalibrasyon)
-      - Son çalıştırma zamanı & tahmin sayısı
-      - Risk dağılımı histogramı (5 dilim)
-      - Test doğruluğu, F1 ve Brier kalibrasyon metrikleri
-      - Adalet özeti (demografik bağımsızlık + gruplar arası sapma denetimi)
-      - "✦ Skorları Yenile" düğmesi + aşamalı ilerleme animasyonu
-    """
+    """Danışman ve yönetici için model kartı, risk dağılımı ve adalet özeti ekranı."""
 
     ANIMASYON_ADIMLARI = [
-        (20, "1/5 · Danışanların akademik (GNO, AKTS) ve katılım özellikleri okunuyor..."),
-        (45, "2/5 · Açıklanabilir lojistik model (logreg_oulad_v1) katsayıları uygulanıyor..."),
-        (70, "3/5 · Öğrenci bazında en etkili 3 risk nedeni ve etki puanları hesaplanıyor..."),
-        (90, "4/5 · Kalibrasyon (Brier skoru) ve grup adalet dengesi doğrulanıyor..."),
-        (100, "5/5 · Veritabanı model_surum ve risk_tahmin tabloları güncelleniyor..."),
+        (20, "1/5 - Danışanların akademik (GNO, AKTS) ve katılım özellikleri okunuyor..."),
+        (45, "2/5 - Açıklanabilir lojistik model (logreg_oulad_v1) katsayıları uygulanıyor..."),
+        (70, "3/5 - Öğrenci bazında en etkili 3 risk nedeni ve etki puanları hesaplanıyor..."),
+        (90, "4/5 - Kalibrasyon (Brier skoru) ve grup adalet dengesi doğrulanıyor..."),
+        (100, "5/5 - Veritabanı model_surum ve risk_tahmin tabloları güncelleniyor..."),
     ]
 
     def __init__(self, db, parent: QWidget | None = None):
@@ -191,19 +173,18 @@ class AIMerkeziEkrani(QWidget):
         self.lay.setContentsMargins(18, 16, 18, 14)
         self.lay.setSpacing(10)
 
-        # 1) Üst Başlık + ✦ AI Rozeti + demo verisi + "✦ Skorları Yenile"
         ust = QHBoxLayout()
         ust.setSpacing(8)
-        baslik = QLabel("✦  AI Merkezi — Model Kartı, Risk Dağılımı ve Adalet Özeti")
+        baslik = QLabel("AI Merkezi: Model Kartı, Risk Dağılımı ve Adalet Özeti")
         baslik.setObjectName("SayfaBaslik")
         ust.addWidget(baslik)
         ust.addStretch()
 
-        self.rozet_ust = AIRozet(model=VARSAYILAN_MODEL_SURUM, guven=89)
+        self.rozet_ust = AIRozet(model=VARSAYILAN_MODEL_SURUM)
         ust.addWidget(self.rozet_ust)
         ust.addWidget(AIDemoEtiket())
 
-        self.btn_yenile = AIDugme("✦  Skorları Yenile")
+        self.btn_yenile = AIDugme("Skorları Yenile")
         self.btn_yenile.setToolTip(
             "Tüm danışanların risk skorlarını yeniden hesaplar ve veritabanındaki risk_tahmin tablosuna kaydeder"
         )
@@ -211,14 +192,13 @@ class AIMerkeziEkrani(QWidget):
         ust.addWidget(self.btn_yenile)
         self.lay.addLayout(ust)
 
-        # 2) İlerleme Animasyonu Kutusu (Skorları Yenile'ye basıldığında çalışır)
         self.anim_kutu = QFrame(self)
         self.anim_kutu.setObjectName("AIKart")
         anim_lay = QHBoxLayout(self.anim_kutu)
         anim_lay.setContentsMargins(14, 8, 14, 8)
         anim_lay.setSpacing(12)
 
-        self.lbl_anim_durum = QLabel("✦ Hazır")
+        self.lbl_anim_durum = QLabel("Hazır")
         self.lbl_anim_durum.setStyleSheet("font-weight: 700; font-size: 9pt; border: none;")
         anim_lay.addWidget(self.lbl_anim_durum, 1)
 
@@ -264,7 +244,7 @@ class AIMerkeziEkrani(QWidget):
         sol_lay.setSpacing(8)
 
         sol_ust = QHBoxLayout()
-        sol_ust.addWidget(QLabel("<b>📊  Risk Dağılımı Histogramı (5 Olasılık Dilimi)</b>"))
+        sol_ust.addWidget(QLabel("<b>Risk Dağılımı Histogramı (5 Olasılık Dilimi)</b>"))
         sol_ust.addStretch()
         self.lbl_hist_ozet = QLabel("")
         self.lbl_hist_ozet.setStyleSheet("font-size: 8.5pt; font-weight: 700; border: none;")
@@ -275,14 +255,13 @@ class AIMerkeziEkrani(QWidget):
         sol_lay.addWidget(self.histogram, 1)
 
         alt_bilgi = QLabel(
-            "Düşük Risk (<%35): Yeşil  •  Orta Risk (%35–64): Sarı/Turuncu  •  Yüksek Risk (≥%65): Kırmızı"
+            "Düşük Risk (<%35): Yeşil  |  Orta Risk (%35-64): Sarı/Turuncu  |  Yüksek Risk (>=%65): Kırmızı"
         )
         alt_bilgi.setAlignment(Qt.AlignCenter)
         alt_bilgi.setStyleSheet(f"color: {p['ikincil_metin']}; font-size: 8.5pt; border: none;")
         sol_lay.addWidget(alt_bilgi)
         orta_splitter.addWidget(sol_kart)
 
-        # SAĞ KART: Model Kartı Detayları + Adalet Özeti (Fairness Summary)
         sag_kart = QFrame()
         sag_kart.setObjectName("AIKart")
         sag_lay = QVBoxLayout(sag_kart)
@@ -290,9 +269,9 @@ class AIMerkeziEkrani(QWidget):
         sag_lay.setSpacing(8)
 
         sag_ust = QHBoxLayout()
-        sag_ust.addWidget(QLabel("<b>⚖️  Model Kartı, Kalibrasyon ve Adalet Özeti</b>"))
+        sag_ust.addWidget(QLabel("<b>Model Kartı, Kalibrasyon ve Adalet Özeti</b>"))
         sag_ust.addStretch()
-        sag_ust.addWidget(AIRozet(model=VARSAYILAN_MODEL_SURUM, guven=89))
+        sag_ust.addWidget(AIRozet(model=VARSAYILAN_MODEL_SURUM))
         sag_ust.addWidget(AIDemoEtiket())
         sag_lay.addLayout(sag_ust)
 
@@ -314,7 +293,7 @@ class AIMerkeziEkrani(QWidget):
 
         self.tbl_adalet = QTableWidget(0, 4)
         self.tbl_adalet.setHorizontalHeaderLabels(
-            ["Kohort / Sınıf Grubu", "Öğrenci", "Ort. GNO", "Ort. Risk % & Denge"]
+            ["Kohort / Sınıf Grubu", "Öğrenci", "Ort. GNO", "Ort. Risk % ve Denge"]
         )
         self.tbl_adalet.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tbl_adalet.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
@@ -339,13 +318,11 @@ class AIMerkeziEkrani(QWidget):
         alt_lay.setSpacing(6)
 
         alt_ust = QHBoxLayout()
-        alt_ust.addWidget(QLabel("<b>📋  Öğrenci Bazlı Risk Skorları ve En Etkili 3 Neden Dökümü</b>"))
+        alt_ust.addWidget(QLabel("<b>Öğrenci Bazlı Risk Skorları ve En Etkili 3 Neden Dökümü</b>"))
         alt_ust.addStretch()
-        lbl_kisit = QLabel("AI yalnızca öneri verir, karar vermez • Öğrencilere gösterilmez")
+        lbl_kisit = QLabel("AI yalnızca öneri verir, karar vermez | Öğrencilere gösterilmez")
         lbl_kisit.setStyleSheet(f"color: {p['ikincil_metin']}; font-size: 8.5pt;")
         alt_ust.addWidget(lbl_kisit)
-        alt_lay.addWidget(QWidget())
-        alt_lay.itemAt(0).widget().deleteLater()
         alt_lay.addLayout(alt_ust)
 
         self.tbl_tahminler = QTableWidget(0, 7)
@@ -356,7 +333,7 @@ class AIMerkeziEkrani(QWidget):
                 "GNO",
                 "Katılım %",
                 "Ödev Ort.",
-                "✦ Risk Skoru",
+                "Risk Skoru",
                 "En Etkili 3 Neden (Açıklanabilir Katkı)",
             ]
         )
@@ -401,7 +378,7 @@ class AIMerkeziEkrani(QWidget):
         self.btn_yenile.setEnabled(False)
         self._anim_adim_idx = 0
         self.bar_anim.setValue(5)
-        self.lbl_anim_durum.setText("✦ AI Risk Motoru başlatılıyor...")
+        self.lbl_anim_durum.setText("AI Risk Motoru başlatılıyor...")
         self.anim_kutu.setVisible(True)
         self._timer.start()
 
@@ -409,19 +386,19 @@ class AIMerkeziEkrani(QWidget):
         if self._anim_adim_idx < len(self.ANIMASYON_ADIMLARI):
             yuzde, mesaj = self.ANIMASYON_ADIMLARI[self._anim_adim_idx]
             self.bar_anim.setValue(yuzde)
-            self.lbl_anim_durum.setText(f"✦ {mesaj}")
+            self.lbl_anim_durum.setText(mesaj)
             self._anim_adim_idx += 1
             return
 
         self._timer.stop()
         try:
             danisan_risklerini_yenile(self.db)
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Risk skorları yenilenemedi: %s", exc)
         self._son_yenileme_zamani = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.yenile()
         self.lbl_anim_durum.setText(
-            f"✔ Tüm öğrenci risk skorları yenilendi ve veritabanına kaydedildi ({self._son_yenileme_zamani})."
+            f"Tüm öğrenci risk skorları yenilendi ve veritabanına kaydedildi ({self._son_yenileme_zamani})."
         )
         self.btn_yenile.setEnabled(True)
         QTimer.singleShot(2800, lambda: self.anim_kutu.setVisible(False))
@@ -435,7 +412,8 @@ class AIMerkeziEkrani(QWidget):
 
         try:
             satirlar = self.db.sorgula("SELECT * FROM v_danisan_risk_ozellik ORDER BY ogrenci_no")
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning("v_danisan_risk_ozellik okunamadı: %s", exc)
             satirlar = []
 
         # Eğer henüz risk_tahmin tablosunda kayıt yoksa ilk açılışta senkronize et
@@ -443,8 +421,8 @@ class AIMerkeziEkrani(QWidget):
             try:
                 danisan_risklerini_yenile(self.db)
                 satirlar = self.db.sorgula("SELECT * FROM v_danisan_risk_ozellik ORDER BY ogrenci_no")
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.getLogger(__name__).debug("İlk risk senkronizasyonu atlandı: %s", exc)
 
         tahminler: list[RiskTahminSonucu] = []
         son_zaman = self._son_yenileme_zamani
@@ -499,65 +477,62 @@ class AIMerkeziEkrani(QWidget):
         if son_zaman == "-":
             son_zaman = datetime.now().strftime("%Y-%m-%d %H:%M")
 
-        metrik = model_degerlendirme_metrikleri(tahminler)
+        metrik = model_degerlendirme_metrikleri(tahminler, db=self.db)
         self.rozet_ust.guncelle(model=VARSAYILAN_MODEL_SURUM, guven=metrik["ortalama_guven"])
 
-        # 4 Üst Metrik Kartı
         self.metrik_lay.addWidget(
             self._metrik_karti_olustur(
-                "✦ Model Kartı & Sürüm",
+                "Model Kartı ve Sürüm",
                 f"{RISK_MODEL_SURUM} (v1)",
-                "Açıklanabilir Lojistik Regresyon · 5 Özellik",
+                "Açıklanabilir Lojistik Regresyon - 5 Özellik",
                 p["ai_rozet_metin"],
             ),
             1,
         )
         self.metrik_lay.addWidget(
             self._metrik_karti_olustur(
-                "⏱ Son Çalıştırma Zamanı",
+                "Son Çalıştırma Zamanı",
                 son_zaman,
-                "PostgreSQL model_surum & risk_tahmin",
-                "#2563EB",
+                "PostgreSQL model_surum ve risk_tahmin",
+                p["vurgu"],
             ),
             1,
         )
         self.metrik_lay.addWidget(
             self._metrik_karti_olustur(
-                "👥 Tahmin Sayısı",
+                "Tahmin Sayısı",
                 f"{metrik['tahmin_sayisi']} Öğrenci",
-                f"Düşük: {metrik['dusuk_risk_sayisi']} · Orta: {metrik['orta_risk_sayisi']} · Yüksek: {metrik['yuksek_risk_sayisi']}",
-                "#15803D",
+                f"Düşük: {metrik['dusuk_risk_sayisi']} | Orta: {metrik['orta_risk_sayisi']} | Yüksek: {metrik['yuksek_risk_sayisi']}",
+                p["basari_metin"],
             ),
             1,
         )
         self.metrik_lay.addWidget(
             self._metrik_karti_olustur(
-                "🎯 Test Doğruluğu & F1",
+                "Hold-out Test (Sentetik Veri)",
                 f"%{metrik['dogruluk']*100:.1f}  (F1: {metrik['f1_skoru']:.2f})",
-                f"Brier Kalibrasyon: {metrik['brier_skoru']:.3f} · Güven: %{metrik['ortalama_guven']}",
+                f"Brier: {metrik['brier_skoru']:.3f} | AUC: {metrik['roc_auc']:.2f} | Marj: %{metrik['ortalama_guven']}",
                 p["ai_rozet_metin"],
             ),
             1,
         )
 
-        # Histogram güncelle
         self.histogram.veriyi_guncelle(metrik["histogram_sayilari"])
         self.lbl_hist_ozet.setText(
-            f"Ortalama Risk: %{int(round(metrik['ortalama_risk']*100))}  •  "
+            f"Ortalama Risk: %{int(round(metrik['ortalama_risk']*100))}  |  "
             f"Yüksek Riskli: {metrik['yuksek_risk_sayisi']} öğrenci"
         )
         self.lbl_hist_ozet.setStyleSheet(f"color: {p['ai_rozet_metin']}; font-size: 8.5pt; font-weight: 700;")
 
-        # Model Kartı & Adalet Özeti metinleri
         self.lbl_model_karti.setText(
-            f"<b>Model Mimarisi:</b> <code>{RISK_MODEL_SURUM}</code> — Standartlaştırılmış 5 akademik özellik "
+            f"<b>Model Mimarisi:</b> <code>{RISK_MODEL_SURUM}</code> - Standartlaştırılmış 5 akademik özellik "
             "(<i>AGNO, Katılım %, Ödev Ortalaması, Başarısız Ders Sayısı, Aktif Dönem AKTS</i>) üzerinde çalışan "
             "açıklanabilir lojistik model.<br>"
-            f"<b>Kalibrasyon & Doğrulama:</b> Hold-out test doğruluğu <b>%{metrik['dogruluk']*100:.1f}</b>, "
+            f"<b>Kalibrasyon ve Doğrulama:</b> Hold-out test doğruluğu <b>%{metrik['dogruluk']*100:.1f}</b>, "
             f"F1 skoru <b>{metrik['f1_skoru']:.2f}</b>, Brier kalibrasyon hatası <b>{metrik['brier_skoru']:.3f}</b>."
         )
         self.lbl_adalet.setText(
-            f"<b>✦ Adalet Özeti (Fairness Denetimi):</b> {metrik['adalet_ozeti']} "
+            f"<b>Adalet Özeti (Fairness Denetimi):</b> {metrik['adalet_ozeti']} "
             "Giriş yılları ve program kohortları arasında demografik yanlılık bulunmamaktadır."
         )
 
@@ -578,7 +553,7 @@ class AIMerkeziEkrani(QWidget):
             ort_gno = sum(x[0] for x in degerler) / len(degerler)
             ort_risk = sum(x[1] for x in degerler) / len(degerler)
             sapma = abs(ort_risk - genel_ort_risk)
-            denge_metin = f"%{ort_risk:.0f} (✔ Akademik GNO ile uyumlu)" if sapma < 25 else f"%{ort_risk:.0f} (GNO farkı kaynaklı)"
+            denge_metin = f"%{ort_risk:.0f} (Akademik GNO ile uyumlu)" if sapma < 25 else f"%{ort_risk:.0f} (GNO farkı kaynaklı)"
 
             self.tbl_adalet.setItem(r_idx, 0, QTableWidgetItem(grup_ad))
             it_adet = QTableWidgetItem(str(len(degerler)))
@@ -611,23 +586,23 @@ class AIMerkeziEkrani(QWidget):
             it_odev.setTextAlignment(Qt.AlignCenter)
             self.tbl_tahminler.setItem(r, 4, it_odev)
 
-            it_risk = QTableWidgetItem(f"✦ %{sonuc.yuzde} ({sonuc.seviye})")
+            it_risk = QTableWidgetItem(f"%{sonuc.yuzde} ({sonuc.seviye})")
             it_risk.setTextAlignment(Qt.AlignCenter)
             f_b = QFont()
             f_b.setBold(True)
             it_risk.setFont(f_b)
             if sonuc.skor >= 0.65:
-                it_risk.setBackground(QBrush(QColor("#FEE2E2")))
-                it_risk.setForeground(QBrush(QColor("#B91C1C")))
+                it_risk.setBackground(QBrush(QColor(p["hata_zemin"])))
+                it_risk.setForeground(QBrush(QColor(p["hata_metin"])))
             elif sonuc.skor >= 0.35:
-                it_risk.setBackground(QBrush(QColor("#FEF3C7")))
-                it_risk.setForeground(QBrush(QColor("#92400E")))
+                it_risk.setBackground(QBrush(QColor(p["uyari_zemin"])))
+                it_risk.setForeground(QBrush(QColor(p["uyari_metin"])))
             else:
-                it_risk.setBackground(QBrush(QColor("#DCFCE7")))
-                it_risk.setForeground(QBrush(QColor("#15803D")))
+                it_risk.setBackground(QBrush(QColor(p["basari_zemin"])))
+                it_risk.setForeground(QBrush(QColor(p["basari_metin"])))
             self.tbl_tahminler.setItem(r, 5, it_risk)
 
-            neden_metin = "  •  ".join(
+            neden_metin = "  |  ".join(
                 f"{n.etiket} ({n.deger_metni}): {'+' if n.etki_puani > 0 else ''}{n.etki_puani:.1f} pt"
                 for n in sonuc.nedenler
             )

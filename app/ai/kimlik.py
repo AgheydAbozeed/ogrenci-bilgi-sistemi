@@ -1,18 +1,10 @@
-"""
-✦ AI Görsel Kimlik Modülü.
-
-AI tarafından üretilen tüm bileşenler tek bir mor tasarım diliyle işaretlenir:
-  * İkon + rozet : "✦ AI · model v1 · güven %72"
-  * Açık tema    : Düğme #7C3AED (beyaz metin 5,7:1), rozet #5B21B6 / #F5F3FF (8,2:1)
-  * Koyu tema    : Vurgu/rozet #A78BFA / #0B1220 (6,9:1)
-  * Demo etiketi : Her AI çıktısında sentetik veri uyarısı için "demo verisi" rozeti
-"""
+"""AI bileşenleri için ortak görsel kimlik, rozet ve kontrast yardımcıları."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
-from app.stil import ACIK_PALET, KOYU_PALET, kontrast_orani
+from app.tema import ACIK_PALET, KOYU_PALET, kontrast_orani
 
 VARSAYILAN_MODEL_SURUM = "model v1"
 
@@ -21,21 +13,19 @@ def ai_rozet_metni(
     model: str = VARSAYILAN_MODEL_SURUM,
     guven: int | float | None = None,
 ) -> str:
-    """'✦ AI · model v1 · güven %72' biçiminde standart rozet metni üretir."""
+    """'AI - model v1' biçiminde standart model rozet metni üretir."""
     temiz_model = (model or VARSAYILAN_MODEL_SURUM).strip()
     if len(temiz_model) > 12:
         temiz_model = VARSAYILAN_MODEL_SURUM
-    metin = f"✦ AI · {temiz_model}"
+    metin = f"AI - {temiz_model}"
     if guven is not None:
         yuzde = max(0, min(100, int(round(float(guven)))))
-        metin += f" · güven %{yuzde}"
+        metin += f" - karar marjı %{yuzde}"
     return metin
 
 
 def ai_kontrast_raporu() -> dict[str, dict[str, float | bool]]:
-    """
-    AI görsel kimlik renk çiftlerinin WCAG 2.x AA (4.5:1) kontrast denetimini döndürür.
-    """
+    """AI görsel kimlik renk çiftlerinin WCAG 2.x AA (4.5:1) kontrast denetimini döndürür."""
     ciftler = {
         "acik_dugme": (ACIK_PALET["ai_dugme_metin"], ACIK_PALET["ai_dugme"]),
         "acik_rozet": (ACIK_PALET["ai_rozet_metin"], ACIK_PALET["ai_rozet_zemin"]),
@@ -52,7 +42,7 @@ def ai_kontrast_raporu() -> dict[str, dict[str, float | bool]]:
 
 
 class AIRozet(QLabel):
-    """Her AI çıktısının yanında gösterilen '✦ AI · model v1 · güven %72' rozeti."""
+    """AI çıktısının yanında gösterilen model sürümü ve güven rozeti."""
 
     def __init__(
         self,
@@ -65,7 +55,7 @@ class AIRozet(QLabel):
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.setAlignment(Qt.AlignCenter)
         self.setToolTip(
-            "Bu çıktı yapay zekâ tarafından öneri amacıyla üretilmiştir; "
+            "Bu çıktı öneri amacıyla üretilmiştir; "
             "nihai karar veritabanı kurallarına ve danışmana aittir."
         )
         self._boyut_guncelle()
@@ -85,7 +75,7 @@ class AIRozet(QLabel):
 
 
 class AIDemoEtiket(QLabel):
-    """Sentetik veri uyarısı için her AI çıktısına eklenen 'demo verisi' etiketi."""
+    """Sentetik veri uyarısı için eklenen 'demo verisi' etiketi."""
 
     def __init__(self, metin: str = "demo verisi", parent: QWidget | None = None):
         super().__init__(metin, parent)
@@ -102,10 +92,10 @@ class AIDemoEtiket(QLabel):
 
 
 class AIDugme(QPushButton):
-    """Mor AI görsel kimliğine sahip standart '✦ ...' eylem düğmesi."""
+    """AI eylem düğmesi."""
 
     def __init__(self, metin: str, parent: QWidget | None = None):
-        etiket = metin if metin.lstrip().startswith("✦") else f"✦  {metin}"
+        etiket = metin.strip()
         super().__init__(etiket, parent)
         self.setObjectName("AIDugme")
         self.setCursor(Qt.PointingHandCursor)
@@ -118,9 +108,7 @@ def ai_baslik_satiri(
     demo_goster: bool = True,
     parent: QWidget | None = None,
 ) -> tuple[QWidget, AIRozet]:
-    """
-    Başlık + AIRozet + AIDemoEtiket içeren hazır üst şerit bileşeni döndürür.
-    """
+    """Başlık, AIRozet ve AIDemoEtiket içeren üst şerit bileşeni döndürür."""
     kapsayici = QWidget(parent)
     yerlesim = QHBoxLayout(kapsayici)
     yerlesim.setContentsMargins(0, 0, 0, 0)
