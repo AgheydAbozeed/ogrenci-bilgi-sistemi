@@ -4,6 +4,7 @@
 -- Tek hareket icinde calisir, sonunda ROLLBACK (veri bozulmaz). Cikti: PASS | ad  /  FAIL | ad | ayrinti
 -- =====================================================================
 BEGIN;
+\ir _test_ortami_hazirla.sql
 
 CREATE FUNCTION pg_temp.hata_bekle(p_ad text, p_sql text, p_beklenen text) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -40,19 +41,19 @@ $$ SELECT kisi_id FROM ogrenci WHERE ogrenci_no = p_no $$;
 -- 1) Mezuniyet denetimi: gruplara eslestirme ---------------------------------------------
 SELECT pg_temp.esit_bekle('Cem zorunlu grup: 4 ders / 24 AKTS, eksik 3 ders',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || durum || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Cekirdek'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Çekirdek'$q$,
   '4/24/eksik/BIL201, BIL202, BIL301');
 SELECT pg_temp.esit_bekle('Cem secmeli havuz: hic ders yok',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || durum || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Secmeli Havuz'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Seçmeli Havuz'$q$,
   '0/0/eksik/2 ders, 12 AKTS daha');
 SELECT pg_temp.esit_bekle('Ada zorunlu grup: hicbiri gecilmemis',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || durum || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2026001')) WHERE grup_ad = 'Zorunlu Cekirdek'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2026001')) WHERE grup_ad = 'Zorunlu Çekirdek'$q$,
   '0/0/eksik/BIL101, BIL102, BIL201, BIL202, BIL301, MAT101, MAT102');
 SELECT pg_temp.esit_bekle('Bora zorunlu grup: MAT101 FF oldugu icin sayilmaz',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || durum || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025001')) WHERE grup_ad = 'Zorunlu Cekirdek'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025001')) WHERE grup_ad = 'Zorunlu Çekirdek'$q$,
   '2/12/eksik/BIL201, BIL202, BIL301, MAT101, MAT102');
 SELECT pg_temp.hata_bekle('Olmayan ogrenci', $q$SELECT * FROM fn_mezuniyet_denetim(-1)$q$, 'OGRENCI_BULUNAMADI');
 
@@ -63,19 +64,19 @@ INSERT INTO gereksinim_grubu_ders (grup_id, ders_id)
   SELECT g.grup_id, d.ders_id FROM gereksinim_grubu g, ders d WHERE g.ad = 'Ek Grup' AND d.kod = 'BIL101';
 SELECT pg_temp.esit_bekle('Cift sayim YOK: BIL101 Ek Grup tarafindan tuketilir, zorunlu gruptan duser',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Cekirdek'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Çekirdek'$q$,
   '3/18/BIL101, BIL201, BIL202, BIL301');
 UPDATE gereksinim_grubu SET cift_sayim = true WHERE ad = 'Ek Grup';
 SELECT pg_temp.esit_bekle('Cift sayim VAR: BIL101 iki grupta da sayilir',
   $q$SELECT sayilan_ders || '/' || sayilan_akts || '/' || coalesce(eksik, '-')
-     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Cekirdek'$q$,
+     FROM fn_mezuniyet_denetim(pg_temp.ogr('2025002')) WHERE grup_ad = 'Zorunlu Çekirdek'$q$,
   '4/24/BIL201, BIL202, BIL301');
 DELETE FROM gereksinim_grubu WHERE ad = 'Ek Grup';
 
 -- 3) What-If: ayni ogrenci baska mufredata karsi denetlenir ----------------------------------
-INSERT INTO mufredat (program_id, giris_yili) SELECT program_id, 2030 FROM program;
+INSERT INTO mufredat (program_id, giris_yili) SELECT program_id, 2030 FROM program LIMIT 1;
 INSERT INTO gereksinim_grubu (mufredat_id, ad, tur, min_ders, min_akts, oncelik)
-  SELECT mufredat_id, 'Zorunlu Cekirdek', 'zorunlu', 2, 12, 10 FROM mufredat WHERE giris_yili = 2030;
+  SELECT mufredat_id, 'Zorunlu Çekirdek', 'zorunlu', 2, 12, 10 FROM mufredat WHERE giris_yili = 2030 LIMIT 1;
 INSERT INTO gereksinim_grubu_ders (grup_id, ders_id)
   SELECT g.grup_id, d.ders_id
   FROM gereksinim_grubu g JOIN mufredat m ON m.mufredat_id = g.mufredat_id, ders d
@@ -134,7 +135,7 @@ SELECT pg_temp.esit_bekle('Cem: toplam AKTS yetmeyince uygun degil',
   $q$SELECT mezuniyet_uygun || '/' || gruplar_tamam FROM fn_mezuniyet_ozet(pg_temp.ogr('2025002'))$q$,
   'false/true');
 SELECT pg_temp.esit_bekle('Ada: ozet eksikleri listeler',
-  $q$SELECT mezuniyet_uygun || '/' || (eksikler LIKE 'Zorunlu Cekirdek: BIL101%') FROM fn_mezuniyet_ozet(pg_temp.ogr('2026001'))$q$,
+  $q$SELECT mezuniyet_uygun || '/' || (eksikler LIKE 'Zorunlu Çekirdek: BIL101%') FROM fn_mezuniyet_ozet(pg_temp.ogr('2026001'))$q$,
   'false/true');
 
 ROLLBACK;

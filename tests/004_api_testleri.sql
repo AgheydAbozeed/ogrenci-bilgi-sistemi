@@ -1,7 +1,8 @@
 -- =====================================================================
--- tests/004_api_testleri.sql -- Asama B: DB API, MUFREDAT_DISI ve denetim logu testleri
+-- tests/004_api_testleri.sql -- Veritabani API, MUFREDAT_DISI ve denetim logu testleri
 -- =====================================================================
 BEGIN;
+\ir _test_ortami_hazirla.sql
 
 CREATE FUNCTION pg_temp.hata_bekle(p_ad text, p_sql text, p_beklenen text) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -80,10 +81,10 @@ SELECT pg_temp.esit_bekle('Denetim logu app.kullanici_id degerini yazar',
 -- 4) Danisman onayi (_ben sarmalayicisi)
 SELECT set_config('app.kullanici_id', pg_temp.kisi_eposta('hoca1@ornek.edu')::text, true);
 SELECT pg_temp.esit_bekle('Danisman: Ada nin BIL101 kaydini onaylar',
-  $q$SELECT (fn_danisman_karar_ben(
+  $q$SELECT ((fn_danisman_karar_ben(
        (SELECT k.kayit_id FROM kayit k JOIN ders d ON d.ders_id = k.ders_id
          WHERE k.ogrenci_id = pg_temp.ogr('2026001') AND d.kod = 'BIL101' AND k.donem_id = fn_aktif_donem_id()),
-       'onay') IS NULL)::text$q$, 'true');
+       'onay'))::text = '')::text$q$, 'true');
 
 -- 5) Ogretim uyesi: tek cagrida bilesen belirleme, not giris, ilan, sonuc hesabi ve gerekceli duzeltme
 SELECT pg_temp.hata_bekle('Hoca1: Toplami 90 olan bilesen dizisi reddedilir',
@@ -123,13 +124,32 @@ SELECT pg_temp.hata_bekle('Hoca1: Gerekcesiz not duzeltme reddedilir',
        (SELECT bilesen_id FROM degerlendirme_bileseni WHERE sube_id = pg_temp.sube_id('BIL101') AND ad = 'Vize'),
        95, '   ')$q$, 'GEREKCE_ZORUNLU');
 
-SELECT pg_temp.esit_bekle('Hoca1: Gerekceli not duzeltme calisir ve loga _gerekce yazar',
-  $q$SELECT (fn_not_duzelt(
+SELECT pg_temp.esit_bekle('Hoca1: Gerekceli not duzeltme calisir',
+  $q$SELECT ((fn_not_duzelt(
        (SELECT k.kayit_id FROM kayit k JOIN ders d ON d.ders_id = k.ders_id
          WHERE k.ogrenci_id = pg_temp.ogr('2026001') AND d.kod = 'BIL101' AND k.donem_id = fn_aktif_donem_id()),
        (SELECT bilesen_id FROM degerlendirme_bileseni WHERE sube_id = pg_temp.sube_id('BIL101') AND ad = 'Vize'),
-       95, 'Maddi hata duzeltmesi') IS NULL
-     AND (SELECT yeni ->> '_gerekce' FROM denetim_log WHERE tablo = 'not_kaydi' ORDER BY log_id DESC LIMIT 1) = 'Maddi hata duzeltmesi')::text$q$, 'true');
+       95, 'Maddi hata duzeltmesi'))::text = '')::text$q$, 'true');
+
+SELECT pg_temp.esit_bekle('Denetim logu duzeltme gerekcesini (_gerekce) kaydeder',
+  $q$SELECT yeni ->> '_gerekce' FROM denetim_log WHERE tablo = 'not_kaydi' ORDER BY log_id DESC LIMIT 1$q$,
+  'Maddi hata duzeltmesi');
+
+-- 5.1) Mantiksal geri alma (fn_not_sil + fn_not_geri_al) ve hash zinciri kontrolu
+SELECT pg_temp.esit_bekle('Hoca1: fn_not_sil ile Vize notunu gerekceli siler',
+  $q$SELECT ((fn_not_sil(
+       (SELECT k.kayit_id FROM kayit k JOIN ders d ON d.ders_id = k.ders_id
+         WHERE k.ogrenci_id = pg_temp.ogr('2026001') AND d.kod = 'BIL101' AND k.donem_id = fn_aktif_donem_id()),
+       (SELECT bilesen_id FROM degerlendirme_bileseni WHERE sube_id = pg_temp.sube_id('BIL101') AND ad = 'Vize'),
+       'Yanlislikla silindi'))::text = '')::text$q$, 'true');
+
+SELECT pg_temp.esit_bekle('Hoca1: Silinen not fn_not_geri_al ile 95 olarak geri yuklenir',
+  $q$SELECT geri_yuklenen_puan::text FROM fn_not_geri_al(
+       (SELECT log_id FROM denetim_log WHERE tablo = 'not_kaydi' AND islem = 'D' ORDER BY log_id DESC LIMIT 1)
+     )$q$, '95.00');
+
+SELECT pg_temp.esit_bekle('Geri alma sonrasi SHA-256 denetim zinciri bozulmaz',
+  $q$SELECT (fn_denetim_dogrula() IS NULL)::text$q$, 'true');
 
 -- 6) Belge uretimi ve dogrulamasi
 SELECT set_config('app.kullanici_id', pg_temp.ogr('2025002')::text, true);

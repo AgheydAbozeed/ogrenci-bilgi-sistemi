@@ -4,6 +4,7 @@
 -- Cikti: her test icin NOTICE satiri  "PASS | ad"  veya  "FAIL | ad | ayrinti"
 -- =====================================================================
 BEGIN;
+\ir _test_ortami_hazirla.sql
 
 -- Yardimci fonksiyonlar (yalnizca bu oturumda var) ---------------------------------
 CREATE FUNCTION pg_temp.hata_bekle(p_ad text, p_sql text, p_beklenen text) RETURNS void

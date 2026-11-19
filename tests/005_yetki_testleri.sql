@@ -1,7 +1,8 @@
 -- =====================================================================
--- tests/005_yetki_testleri.sql -- Asama B: RLS (Satir Duzeyi Guvenlik) ve Rol Yetki Testleri
+-- tests/005_yetki_testleri.sql -- RLS (Satir Duzeyi Guvenlik) ve Rol Yetki Testleri
 -- =====================================================================
 BEGIN;
+\ir _test_ortami_hazirla.sql
 
 CREATE FUNCTION pg_temp.esit_bekle(p_ad text, p_sorgu text, p_beklenen text) RETURNS void
 LANGUAGE plpgsql AS $$
@@ -41,10 +42,17 @@ BEGIN
   PERFORM set_config('test.yonetici', (SELECT kisi_id::text FROM kisi WHERE eposta = 'yonetici@ornek.edu'), true);
 END $$;
 
--- 1) obs_login rolu: yalnizca v_demo_kullanicilar okuyabilir, kayit tablosunu okuyamaz
+-- 1) obs_login rolu: yalnizca v_demo_kullanicilar okuyabilir, sifre sutunu yoktur, kayit tablosunu okuyamaz
 SET LOCAL ROLE obs_login;
 SELECT pg_temp.esit_bekle('obs_login: v_demo_kullanicilar okur',
   $q$SELECT (count(*) >= 6)::text FROM v_demo_kullanicilar$q$, 'true');
+SELECT pg_temp.esit_bekle('obs_login: v_demo_kullanicilar sifre sutunu icermez',
+  $q$SELECT count(*)::text FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'v_demo_kullanicilar' AND column_name = 'sifre'$q$, '0');
+SELECT pg_temp.esit_bekle('obs_login: fn_kimlik_dogrula dogru sifre ile calisir',
+  $q$SELECT (count(*) = 1)::text FROM fn_kimlik_dogrula('akademisyen', '10000', '123456')$q$, 'true');
+SELECT pg_temp.hata_bekle('obs_login: fn_kimlik_dogrula yanlis sifreyi reddeder',
+  $q$SELECT * FROM fn_kimlik_dogrula('akademisyen', '10000', 'yanlis_sifre')$q$, 'KIMLIK_HATASI');
 SELECT pg_temp.hata_bekle('obs_login: kayit tablosunu okuyamaz',
   $q$SELECT count(*) FROM kayit$q$, 'permission denied');
 
@@ -87,9 +95,10 @@ SELECT pg_temp.esit_bekle('Sekreter: denetim_log goremez (0 satir)',
 
 SET LOCAL ROLE rol_yonetici;
 SELECT set_config('app.kullanici_id', current_setting('test.yonetici'), true);
-SELECT pg_temp.esit_bekle('Yonetici: parametre gunceller ve denetim_log okur',
-  $q$SELECT (fn_parametre_guncelle('akts_limit_varsayilan', '30') IS NULL
-             AND (SELECT count(*) FROM v_denetim_log) > 0)::text$q$, 'true');
+SELECT pg_temp.esit_bekle('Yonetici: parametre gunceller',
+  $q$SELECT ((fn_parametre_guncelle('akts_limit_varsayilan', '30'))::text = '')::text$q$, 'true');
+SELECT pg_temp.esit_bekle('Yonetici: v_denetim_log okur',
+  $q$SELECT ((SELECT count(*) FROM v_denetim_log) > 0)::text$q$, 'true');
 
 RESET ROLE;
 ROLLBACK;

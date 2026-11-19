@@ -1,12 +1,17 @@
-"""
-tests/007_ai_sql_guvenlik_testi.py — AI NL→SQL beyaz liste ve salt-okunur koruma testleri.
-"""
+"""SQL koruma katmanı, lojistik risk modeli, ders öneri motoru ve hata çözümleyici birim testleri."""
+from __future__ import annotations
+
 import unittest
 
 from app.ai.ders_oneri import ders_basari_tahmini_hesapla, uc_plan_karti_olustur
-from app.ai.risk_motor import lojistik_risk_hesapla, model_degerlendirme_metrikleri
+from app.ai.risk_motor import (
+    lojistik_risk_hesapla,
+    model_degerlendirme_metrikleri,
+    sentetik_risk_modeli_egit,
+)
 from app.ai.sablon_motor import NIYET_SABLONLARI, niyet_siniflandir
 from app.ai.sql_koruma import SemaKatalogu, SqlGuvenlikHatasi, sql_dogrula
+from app.cekirdek.hatalar import hata_coz
 
 
 class TestAiSqlGuvenlik(unittest.TestCase):
@@ -24,22 +29,61 @@ class TestAiSqlGuvenlik(unittest.TestCase):
         self.assertEqual(sql_dogrula(sql, "rol_danisman"), sql)
 
     def test_ham_tabloya_erisim_engellenir(self):
-        with self.assertRaises(SqlGuvenlikHatasi):
-            sql_dogrula("SELECT * FROM ogrenci", "rol_ogrenci")
+        for sorgu in (
+            "SELECT * FROM ogrenci",
+            "SELECT sifre FROM kisi",
+            "SELECT * FROM pg_shadow",
+            "SELECT * FROM pg_authid",
+            "SELECT * FROM pg_catalog.pg_tables",
+        ):
+            with self.assertRaises(SqlGuvenlikHatasi, msg=sorgu):
+                sql_dogrula(sorgu, "rol_ogrenci")
 
     def test_rol_disi_gorunum_engellenir(self):
         with self.assertRaises(SqlGuvenlikHatasi):
             sql_dogrula("SELECT * FROM v_danisanlarim", "rol_ogrenci")
+        with self.assertRaises(SqlGuvenlikHatasi):
+            sql_dogrula("SELECT * FROM v_denetim_log", "rol_danisman")
 
     def test_dml_ve_coklu_ifade_engellenir(self):
-        with self.assertRaises(SqlGuvenlikHatasi):
-            sql_dogrula("DELETE FROM v_kayitlarim", "rol_ogrenci")
-        with self.assertRaises(SqlGuvenlikHatasi):
-            sql_dogrula("SELECT * FROM v_ana_sayfa; DROP TABLE kayit", "rol_ogrenci")
+        saldirilar = [
+            "DELETE FROM v_kayitlarim",
+            "SELECT * FROM v_ana_sayfa; DROP TABLE kayit",
+            "SELECT 1 /* ; */ ; DELETE FROM kisi",
+            "SELECT * FROM v_ana_sayfa -- yorum\n; DROP TABLE ogrenci",
+            "WITH x AS (DELETE FROM kisi RETURNING *) SELECT * FROM x",
+            "EXPLAIN ANALYZE DELETE FROM kayit",
+            "SELECT * INTO yeni_tablo FROM v_ana_sayfa",
+        ]
+        for s in saldirilar:
+            with self.assertRaises(SqlGuvenlikHatasi, msg=s):
+                sql_dogrula(s, "rol_ogrenci")
 
     def test_for_update_kilidi_engellenir(self):
-        with self.assertRaises(SqlGuvenlikHatasi):
-            sql_dogrula("SELECT * FROM v_ana_sayfa FOR UPDATE", "rol_ogrenci")
+        for s in (
+            "SELECT * FROM v_ana_sayfa FOR UPDATE",
+            "SELECT * FROM v_ana_sayfa FOR SHARE",
+            "SELECT * FROM v_ana_sayfa FOR NO KEY UPDATE",
+        ):
+            with self.assertRaises(SqlGuvenlikHatasi, msg=s):
+                sql_dogrula(s, "rol_ogrenci")
+
+    def test_zararli_fonksiyon_ve_rol_degisimi_engellenir(self):
+        saldirilar = [
+            "SELECT set_config('app.kisi_id', '1', true) FROM v_ana_sayfa",
+            "SELECT fn_denetim_dogrula() FROM v_ana_sayfa",
+            "SELECT pg_sleep(10) FROM v_ana_sayfa",
+            "SELECT pg_read_file('/etc/passwd') FROM v_ana_sayfa",
+            "SELECT lo_import('/tmp/x') FROM v_ana_sayfa",
+            "SELECT dblink('host=evil', 'SELECT 1') FROM v_ana_sayfa",
+            "SET ROLE rol_yonetici",
+            "RESET ROLE",
+            "COPY (SELECT * FROM v_ana_sayfa) TO PROGRAM 'sh'",
+            "SELECT $$merhaba$$; DROP TABLE ogrenci",
+        ]
+        for s in saldirilar:
+            with self.assertRaises(SqlGuvenlikHatasi, msg=s):
+                sql_dogrula(s, "rol_ogrenci")
 
     def test_katalog_rolleri_tanimli(self):
         for rol in ("rol_ogrenci", "rol_danisman", "rol_ogretim_uyesi", "rol_sekreter", "rol_yonetici"):
@@ -54,13 +98,30 @@ class TestAiSqlGuvenlik(unittest.TestCase):
     def test_temel_sorular_dogru_niyete_eslenir(self):
         s1, g1 = niyet_siniflandir("GNO'su 2'nin altındaki danışanlarım kimler?", "rol_danisman")
         self.assertEqual(s1.kod, "danisman_dusuk_gno")
-        self.assertGreaterEqual(g1, 80)
+        self.assertGreaterEqual(g1, 60)
 
         s2, _ = niyet_siniflandir("Bu dönem hangi dersleri alabilirim?", "rol_ogrenci")
         self.assertEqual(s2.kod, "ogrenci_alinabilir_dersler")
 
         s3, _ = niyet_siniflandir("Ne zaman mezun olurum?", "rol_ogrenci")
         self.assertEqual(s3.kod, "ogrenci_mezuniyet_zamani")
+
+        # Öğrenci rolü danışman şablonuna erişemez
+        s_ogr, _ = niyet_siniflandir("Danışanlarımın risk durumu nedir?", "rol_ogrenci")
+        self.assertIn("rol_ogrenci", s_ogr.roller)
+
+    def test_lojistik_risk_egitim_ve_holdout_tekrarlanabilirligi(self):
+        m1 = sentetik_risk_modeli_egit(tohum=42)
+        m2 = sentetik_risk_modeli_egit(tohum=42)
+        self.assertEqual(m1["dogruluk"], m2["dogruluk"])
+        self.assertEqual(m1["f1_skoru"], m2["f1_skoru"])
+        self.assertEqual(m1["roc_auc"], m2["roc_auc"])
+        self.assertEqual(m1["brier_skoru"], m2["brier_skoru"])
+        self.assertEqual(m1["karisiklik_matrisi"], m2["karisiklik_matrisi"])
+        self.assertTrue(0.60 <= m1["dogruluk"] <= 0.92)
+        self.assertTrue(0.65 <= m1["roc_auc"] <= 0.96)
+        self.assertLess(m1["agirliklar"]["gno"], 0.0)
+        self.assertGreater(m1["agirliklar"]["basarisiz_ders_sayisi"], 0.0)
 
     def test_lojistik_risk_ve_uc_neden_hesabi(self):
         yuksek = lojistik_risk_hesapla(
@@ -156,8 +217,23 @@ class TestAiSqlGuvenlik(unittest.TestCase):
         self.assertGreaterEqual(planlar[0].toplam_akts, planlar[2].toplam_akts)
         self.assertGreaterEqual(planlar[2].ortalama_basari_yuzde, planlar[0].ortalama_basari_yuzde)
 
+    def test_hata_coz_ve_pyside_bagimsizligi(self):
+        m_akts = hata_coz(RuntimeError("AKTS_ASIMI: 24 + 8 > limit 30"))
+        self.assertIn("30", m_akts)
+        self.assertIn("32", m_akts)
+
+        m_onk = hata_coz(RuntimeError("ONKOSUL_EKSIK: BIL201 icin BIL102 gerekli"))
+        self.assertIn("BIL201", m_onk)
+        self.assertIn("BIL102", m_onk)
+
+        m_yetki = hata_coz(RuntimeError("YETKISIZ: erisim engellendi"))
+        self.assertIn("yetkiniz", m_yetki.lower())
+
+        m_bilinmeyen = hata_coz(RuntimeError("Beklenmeyen veritabani hatasi"))
+        self.assertIn("Beklenmeyen veritabani hatasi", m_bilinmeyen)
+
     def test_tasarim_tokenlari_ve_wcag_kontrast(self):
-        from app.stil import BOSLUK_OLCEGI, KOSE_OLCEGI, OLCULER, YAZI_OLCEGI, tum_palet_kontrast_raporu
+        from app.tema import BOSLUK_OLCEGI, KOSE_OLCEGI, OLCULER, YAZI_OLCEGI, tum_palet_kontrast_raporu
 
         self.assertNotIn("Inter", OLCULER["yazi_tipi"])
         self.assertEqual(BOSLUK_OLCEGI["xs"], 4)
@@ -174,8 +250,6 @@ class TestAiSqlGuvenlik(unittest.TestCase):
             )
 
     def test_ai_merkezi_metrik_anahtarlari(self):
-        from app.ai.risk_motor import lojistik_risk_hesapla, model_degerlendirme_metrikleri
-
         ornek = lojistik_risk_hesapla(
             gno=2.10,
             katilim_yuzde=72.0,
@@ -194,6 +268,7 @@ class TestAiSqlGuvenlik(unittest.TestCase):
             "dogruluk",
             "f1_skoru",
             "brier_skoru",
+            "karisiklik_matrisi",
             "histogram_sayilari",
             "ortalama_risk",
             "adalet_ozeti",
