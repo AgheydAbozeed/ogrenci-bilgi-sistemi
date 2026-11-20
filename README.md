@@ -1,41 +1,69 @@
-# AI Destekli Öğrenci Bilgi Sistemi (SIS)
+# Öğrenci Bilgi Sistemi (OBS)
 
-PostgreSQL + Python (PySide6 masaüstü uygulaması). **İş kuralları veritabanındadır** (kısıt, tetikleyici, fonksiyon); uygulama yalnızca görünümleri okur ve fonksiyonları çağırır.
+PostgreSQL 16+ ve Python (PySide6) kullanılarak geliştirilmiş masaüstü Öğrenci Bilgi Sistemi projesi. Ders kaydı, önkoşul kontrolü, saat çakışması, AKTS limiti, danışman onayı, not girişi, transkript ve mezuniyet takibi gibi iş kuralları doğrudan veritabanı katmanında (kısıtlar, tetikleyiciler, fonksiyonlar ve RLS politikaları) çalışır.
 
-## Okuma sırası
+## 1. Kurulum ve Çalıştırma
 
-1. `docs/TASARIM.md` — genel bakış, ER diyagramı, kurallar, algoritmalar
-2. `docs/UYGULAMA_PLANI.md` — kalan aşamalar (A–H): ne yapılacak, nasıl test edilecek
-3. `docs/VERITABANI_API_VE_EKRANLAR.md` — uygulamanın çağıracağı görünüm/fonksiyonlar ve ekran tasarımları
-4. `docs/RAPOR_ISKELETI.md` — rapor iskeleti (normalizasyon, ilişkisel cebir, hareket demoları, savunma soruları ön dolu)
+Gereksinimler:
+- PostgreSQL 16+
+- Python 3.11+ (`PySide6`, `psycopg[binary]`, `python-dotenv`)
 
-## Klasörler
+```bash
+# 1) Veritabanını sıfırdan kur (001..009 SQL dosyalarını sırayla yükler)
+make db-reset
 
-| Klasör | İçerik |
-|---|---|
-| `sql/` | `001_sema` → `004_mezuniyet` (hazır, testli); `iskeletler.sql`, `iskelet_rls.sql` (doğrulanmış başlangıç kodu) |
-| `tests/` | 62 test (`001_testler.sql`, `002_mezuniyet_testleri.sql`) |
-| `docs/` | tasarım ve plan belgeleri |
+# 2) SQL ve Python testlerini çalıştır
+make test
 
-## Kurulum (çekirdek)
-
-```
-createdb obs
-psql -d obs -f sql/001_sema.sql
-psql -d obs -f sql/002_kurallar.sql
-psql -d obs -f sql/003_ornek_veri.sql      # süper kullanıcı ile
-psql -d obs -f sql/004_mezuniyet.sql
-psql -d obs -f tests/001_testler.sql       # 42 test (PASS / FAIL)
-psql -d obs -f tests/002_mezuniyet_testleri.sql   # 20 test
+# 3) Masaüstü arayüzünü başlat
+make gui
 ```
 
-`003` içindeki katsayılar, limitler ve tüm kişi/ders verileri **örnektir**; gerçek değerleri üniversite yönetmeliğinden parametre tablolarına gir.
+Yardımcı deneme betikleri:
 
-## Durum
+```bash
+make train-risk     # Lojistik regresyon risk modelini eğitir ve veritabanına kaydeder
+make demo-explain   # Sentetik veri üzerinde indeks öncesi/sonrası EXPLAIN ANALYZE ölçümü
+make demo-deadlock  # Yalıtım düzeyleri (RC / RR / SERIALIZABLE) ve deadlock (40P01) deneyi
+make backup         # pg_dump ile yedekleme ve denetim logundan silinen notu geri alma testi
+```
 
-- [x] Çekirdek: 33 tablo, kurallar, mezuniyet algoritmaları, 62 test
-- [ ] A risk bayrakları · B API + yetki · C büyük veri · D demolar · E AI · F uygulama · G paketleme · H kabul
+## 2. Örnek Giriş Hesapları
 
-## Güvenlik
+Şifreler `pgcrypto` (`bcrypt`) ile özetlenmiş olarak saklanır ve `fn_kimlik_dogrula` fonksiyonu ile doğrulanır. Tüm örnek hesapların şifresi: **`123456`**.
 
-Parolalar ve `.env` dosyası repoya yüklenmez. `.gitignore`: `.env`, `data/`, `*.dump`, `*.joblib`.
+| Giriş Türü | Numara | Ad Soyad | Rol | Açıklama |
+|---|---|---|---|---|
+| Öğrenci | `23101` | Ali Veli | `rol_ogrenci` | Yüksek GNO, üst kademe AKTS limiti |
+| Öğrenci | `23102` | Ayşe Demir | `rol_ogrenci` | Normal akademik profil, ders seçimi ve sepet |
+| Öğrenci | `23103` | Mehmet Kaya | `rol_ogrenci` | Düşük GNO, akademik risk senaryosu |
+| Öğrenci | `24101` | Elif Yıldız | `rol_ogrenci` | Önkoşul grafiği ve transkript doğrulama |
+| Akademisyen | `10101` | Prof. Dr. Ahmet Yılmaz | `rol_danisman`, `rol_ogretim_uyesi` | Danışman onay kuyruğu, risk ekranı ve şube not girişi |
+| Akademisyen | `10001` | Selin Arslan | `rol_sekreter` | Dönem/şube açma ve danışman atama |
+| Akademisyen | `10000` | Yavuz Yönetici | `rol_yonetici` | Sistem parametreleri, denetim logu ve kayıt ekleme |
+
+## 3. Klasör Yapısı
+
+- `sql/`: Veritabanı şeması, kurallar, örnek veriler, mezuniyet fonksiyonları, indeksler, API görünümleri ve RLS yetkileri (`001`..`009`)
+- `app/cekirdek/`: Veritabanı bağlantısı (`baglanti.py`), oturum bilgisi (`oturum.py`) ve hata mesajı çevirisi (`hatalar.py`)
+- `app/tema/` ve `app/bilesenler/`: Açık/koyu tema renkleri, QSS stilleri, SVG ikonlar ve ortak kart/grafik bileşenleri
+- `app/ekranlar/`: Rol bazlı ekranlar (`ogrenci/`, `danisman/`, `ogretim_uyesi/`, `sekreter/`, `yonetici/`, `laboratuvar/`)
+- `app/ai/`: Açıklanabilir lojistik regresyon risk hesabı, ders programı önerisi ve şablon tabanlı doğal dil sorgu asistanı
+- `app/pencere/`: Giriş penceresi ve ana pencere
+- `betikler/`: Model eğitimi, `EXPLAIN ANALYZE`, yalıtım/deadlock ve yedekleme betikleri
+- `tests/`: SQL (`001`, `002`, `004`, `005`) ve Python (`006`, `007`) test dosyaları
+- `docs/`: Tasarım notları (`TASARIM.md`), API ve ekran özeti (`VERITABANI_API_VE_EKRANLAR.md`) ve proje raporu (`PROJE_RAPORU.md`)
+
+## 4. SQL Dosyaları (`sql/`)
+
+| Sıra | Dosya | İçerik |
+|---|---|---|
+| 1 | `sql/001_sema.sql` | 31 tablo, birincil/yabancı anahtarlar, `EXCLUDE` kısıtları ve tablo açıklamaları |
+| 2 | `sql/002_kurallar.sql` | Önkoşul döngü engeli, saat çakışması, AKTS limiti, harf notu hesabı ve SHA-256 denetim logu |
+| 3 | `sql/003_ornek_veri.sql` | Temel bölüm, program, müfredat, dönem, ders ve örnek kişiler |
+| 4 | `sql/004_mezuniyet.sql` | Mezuniyet denetimi (`fn_mezuniyet_denetim`), What-If ve ders planlama fonksiyonları |
+| 5 | `sql/005_indeksler.sql` | Yabancı anahtar ve arama sütunları için B-Tree indeksleri |
+| 6 | `sql/006_api.sql` | Uygulama okuma görünümleri (`security_invoker`) ve yazma fonksiyonları (`SECURITY DEFINER`) |
+| 7 | `sql/007_yetki.sql` | Veritabanı rolleri, Satır Düzeyi Güvenlik (RLS) politikaları ve tablo/fonksiyon yetkileri |
+| 8 | `sql/008_kurumsal_veri_ve_giris.sql` | 3 bölüm, 20 öğrenci, geçmiş dönem notları, `pgcrypto` şifre özetleme ve `fn_kimlik_dogrula` |
+| 9 | `sql/009_yonetici_ekleme_ve_optimizasyon.sql` | Yönetici öğrenci/hoca/ders ekleme, `fn_not_sil`, `fn_not_geri_al` ve `fn_toplu_kayit_kilitle` |

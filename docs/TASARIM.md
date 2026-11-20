@@ -1,47 +1,48 @@
-# AI Destekli Öğrenci Bilgi Sistemi (SIS) — Proje Tasarımı
+# Öğrenci Bilgi Sistemi: Sistem ve Veri Modeli Tasarımı
 
-**Odak:** İlişkisel veritabanı tasarımı — tablolar ve aralarındaki bağlar. İş kuralları uygulamada değil **veritabanında** (kısıt, tetikleyici, fonksiyon) durur.
-**Durum:** Şema (33 tablo), kurallar, mezuniyet algoritmaları, örnek veri ve 62 test hazır; PostgreSQL 16'da çalıştırılıp test edildi.
-**Platform:** masaüstü uygulaması (PySide6/Qt); terminal ekranı yok.
+**Odak:** İlişkisel veritabanı tasarımı ve veri bütünlüğü. İş kuralları arayüz kodunda değil doğrudan PostgreSQL katmanında (kısıtlar, tetikleyiciler, PL/pgSQL fonksiyonları ve RLS politikaları) uygulanır.
+**Durum:** 31 ilişkisel tablo, 22 görünüm, 60 fonksiyon, 41 RLS politikası, 26 ikincil B-Tree indeksi, PySide6 masaüstü arayüzü ve 126 otomatik test tamamlanıp doğrulandı.
+**Platform:** Python 3, PySide6 (Qt 6) ve `psycopg` 3 tabanlı masaüstü uygulaması.
 
----
+## 1. Amaç ve Kapsam
 
-## 1. Amaç ve kapsam
+Sistem; üniversiteye kayıtlı öğrencilerin dönemlik ders seçimi, danışman onayı, değerlendirme bileşenleri ve not ilanı, resmi transkript doğrulaması, mezuniyet denetimi ve akademik risk takibi süreçlerini yönetir.
 
-Öğrenci üniversiteye zaten kayıtlıdır. Sistem; ders kaydı, danışman onayı, not, transkript ve mezuniyet takibini kurallarla yürütür, danışmana erken uyarı sinyali verir.
+**Kapsam dışı bırakılanlar:** Kontenjan ve bekleme listesi, harç/ödeme, burs, staj, yurt, yatay geçiş, çift anadal ve harici bulut LLM servisleri.
 
-**Kapsam dışı:** kontenjan ve bekleme listesi, ödeme/harç, burs, staj, yurt, yatay geçiş, çift anadal, LLM tabanlı danışman.
+**Bilinçli modelleme tercihleri:** Devamsızlık doğrudan kalma sebebi yerine danışman risk sinyali olarak değerlendirilir; danışman kararı bekleyen kayıtlar `onay_bekliyor` durumunda kalır; What-If analizinde müfredatlar ortak ders kataloğunu (`ders_id`) paylaşır.
 
-**Bilinçli basitleştirmeler:** final taban puanı ve devamsızlık nedeniyle kalma yok; danışman süre aşımında kayıt `onay_bekliyor` kalır; What-If'te ders denkliği yok; en erken mezuniyette seçmeli açığı yok.
+## 2. Karşılaştırmalı Tasarım Kararları
 
-## 2. Benzer projelerden ortak özellikler → kararımız
-
-| Ortak özellik (örnek kaynaklar) | Kararımız |
+| İncelenen Sistem Özelliği | Veri Modeli Karşılığı |
 |---|---|
-| Ders → dönemde açılan ders → şube → öğrencinin şube kaydı zinciri (Ed-Fi veri standardı; İTÜ'de şube = CRN) | `ders`, `donem`, `sube`, `kayit` |
-| Kayıt kuralları: önkoşul, saat çakışması, kredi/AKTS limiti, kayıt penceresi (İTÜ, ODTÜ, Fırat OBS; açık kaynak ders kayıt projeleri) | `fn_kayit_kurallar`, `ogrenci_slot`, `akts_limit_kural`, `donem` |
-| Danışman onayı, düzeltme isteği (ODTÜ, Fırat) | `kayit_onay`, `fn_danisman_karar`, durum makinesi |
-| Not/transkript: harf notu katsayıları, GNO, tekrar alınan ders (OBS'ler, openSIS) | `harf_notu_aralik`, `v_gecerli_sonuc`, `fn_gno` |
-| Mezuniyet denetimi: gereksinim grupları, seçmeli havuz asgarileri, çift sayım (DegreeWorks, Cornell CoursePlan, Fırat/Atatürk örnekleri) | `gereksinim_grubu`, `gereksinim_grubu_ders` |
-| Roller ve yetki (AlekSIS, openSIS) | `kisi_rol`, `danismanlik` (+ satır düzeyi güvenlik, sonraki aşama) |
-| Değişiklik geçmişi (SmartCourse'ta yönetici günlükleri) | `denetim_log` (hash zinciri) |
-| Erken uyarı (Georgia State GPS, OAAI, OU Analyse) | `risk_kural`, `risk_bayrak`, `risk_tahmin` |
-| Haftalık ders programı | `sube_saat` |
+| Ders kataloğu, dönem, açılan şube ve öğrenci kaydı ayrımı (Ed-Fi standardı, İTÜ CRN yapısı) | `ders`, `donem`, `sube`, `kayit` |
+| Kayıt kuralları: önkoşul, saat çakışması, GNO kademeli AKTS sınırı ve kayıt takvimi | `fn_kayit_kurallar`, `ogrenci_slot`, `akts_limit_kural`, `donem` |
+| Danışman onay akışı ve gerekçeli ret/düzeltme | `kayit_onay`, `fn_danisman_karar`, `kayit_gecis` durum makinesi |
+| Harf notu katsayıları, tekrar ders kuralı ve ağırlıklı GNO hesabı | `harf_notu_aralik`, `v_gecerli_sonuc`, `fn_gno` |
+| Mezuniyet gereksinim grupları, seçmeli havuz asgarileri ve çift sayım kontrolü (DegreeWorks benzeri) | `gereksinim_grubu`, `gereksinim_grubu_ders`, `fn_mezuniyet_denetim` |
+| Çok rollü erişim ve satır/kolon düzeyi izolasyon | `kisi_rol`, `danismanlik`, PostgreSQL RLS ve kolon yetkileri |
+| Değiştirilemez işlem geçmişi ve veri kurtarma | `denetim_log` (SHA-256 zinciri), `fn_denetim_dogrula`, `fn_not_geri_al` |
+| Akademik erken uyarı ve açıklanabilir risk tahmini | `v_danisan_risk_ozellik`, `model_surum`, `risk_tahmin` |
 
-## 3. Mimari
+## 3. Uygulama Mimarisi
 
 ```
-PySide6 masaüstü uygulaması (giriş + 6 ekran, iş kuralı YOK)
-   └─ app/db.py: psycopg bağlantıları; uzun işler ayrı iş parçacığında, ayrı bağlantıyla
-        └──► PostgreSQL (kurallar, kısıtlar, log)
-Python AI betikleri (scikit-learn) ──► risk_bayrak / risk_tahmin tabloları
+PySide6 Masaüstü Arayüzü (giriş + rol bazlı sekmeler, iş kuralı içermez)
+   └─ app/cekirdek/baglanti.py: obs_app (NOINHERIT) bağlantısı + SET LOCAL ROLE + app.kullanici_id
+        └──► PostgreSQL 16+ (kısıtlar, tetikleyiciler, SECURITY DEFINER API, RLS, SHA-256 log)
 ```
 
-Prensipler: (1) kural veritabanında; (2) uygulama tabloya doğrudan yazmaz, fonksiyon çağırır; (3) yönetmelik değerleri parametre tablolarında; (4) kritik her değişiklik loglanır; (5) arayüz ince kalır, hata kodlarını (`ONKOSUL_EKSIK`, `CAKISMA`, `AKTS_ASIMI` ...) kullanıcı dilinde mesaja çevirir.
+Temel ilkeler:
+1. İş kuralları veritabanındadır; doğrudan `psql` bağlantısıyla dahi kurallar atlanamaz.
+2. Uygulama tablolara doğrudan `INSERT`/`UPDATE`/`DELETE` göndermez; yalnızca yetkili API fonksiyonlarını çağırır.
+3. Yönetmelik eşikleri (`akts_limit_varsayilan`, `mezuniyet_min_gno`, `tekrar_ders_kurali` vb.) `parametre` tablosundan okunur.
+4. Kritik tablolardaki her yazma işlemi önceki satırın özetine bağlı SHA-256 zinciriyle `denetim_log` tablosuna kaydedilir.
+5. Çekirdek katmanı (`app/cekirdek/`) PySide6 bağımlılığı taşımaz; PostgreSQL hata kodlarını `app/cekirdek/hatalar.py` üzerinden anlaşılır Türkçe mesajlara çevirir.
 
-## 4. Veri modeli
+## 4. Veri Modeli
 
-### 4.1 ER diyagramı (GitHub'da otomatik çizilir)
+### 4.1 Varlık-İlişki (ER) Diyagramı
 
 ```mermaid
 erDiagram
@@ -54,8 +55,8 @@ erDiagram
   MUFREDAT ||--o{ GEREKSINIM_GRUBU : tanimlar
   GEREKSINIM_GRUBU ||--o{ GEREKSINIM_GRUBU_DERS : kapsar
   DERS ||--o{ GEREKSINIM_GRUBU_DERS : sayilir
-  KISI ||--o| OGRENCI : genelleme
-  KISI ||--o| OGRETIM_UYESI : genelleme
+  KISI ||--o| OGRENCI : alt_tur
+  KISI ||--o| OGRETIM_UYESI : alt_tur
   KISI ||--o{ KISI_ROL : rolu
   PROGRAM ||--o{ OGRENCI : kayitli
   MUFREDAT ||--o{ OGRENCI : tabi
@@ -74,132 +75,49 @@ erDiagram
   DEGERLENDIRME_BILESENI ||--o{ NOT_KAYDI : puanlanir
   KAYIT ||--o| KAYIT_SONUC : sonuclanir
   KAYIT ||--o{ YOKLAMA : devam
-  OGRENCI ||--o{ RISK_BAYRAK : bayrak
   OGRENCI ||--o{ RISK_TAHMIN : tahmin
+  MODEL_SURUM ||--o{ RISK_TAHMIN : uretir
   OGRENCI ||--o{ BELGE : belge
 ```
 
-### 4.2 Tablo grupları (33 tablo)
+### 4.2 Tablo Grupları (31 Tablo)
 
-- **Parametre:** `harf_notu_aralik`, `akts_limit_kural`, `parametre`, `kayit_gecis`
-- **Akademik yapı:** `bolum`, `program`, `mufredat`, `ders`, `mufredat_ders`, `onkosul`, `gereksinim_grubu`, `gereksinim_grubu_ders`
-- **Kişiler:** `kisi` (genelleme) → `ogrenci`, `ogretim_uyesi`; `kisi_rol`, `danismanlik`
-- **Dönem/şube:** `donem`, `sube`, `sube_saat`
-- **Kayıt/not:** `kayit`, `kayit_onay`, `ogrenci_slot`, `degerlendirme_bileseni`, `not_kaydi`, `kayit_sonuc`, `yoklama`
-- **Denetim/belge/risk:** `denetim_log`, `belge`, `risk_kural`, `risk_bayrak`, `model_surum`, `risk_tahmin`
+- **Parametre ve Kurallar (4):** `harf_notu_aralik`, `akts_limit_kural`, `parametre`, `kayit_gecis`
+- **Akademik Yapı (8):** `bolum`, `program`, `mufredat`, `ders`, `mufredat_ders`, `onkosul`, `gereksinim_grubu`, `gereksinim_grubu_ders`
+- **Kişiler ve Yetki (5):** `kisi`, `ogrenci`, `ogretim_uyesi`, `kisi_rol`, `danismanlik`
+- **Dönem ve Şube (3):** `donem`, `sube`, `sube_saat`
+- **Kayıt, Değerlendirme ve Devam (7):** `kayit`, `kayit_onay`, `ogrenci_slot`, `degerlendirme_bileseni`, `not_kaydi`, `kayit_sonuc`, `yoklama`
+- **Denetim, Resmi Belge ve Analitik (4):** `denetim_log`, `belge`, `model_surum`, `risk_tahmin`
 
-### 4.3 Bağları sağlam tutan teknikler (rapor için en önemli kısım)
+### 4.3 Veri Bütünlüğü Teknikleri
 
-| Teknik | Nerede | Ne garanti eder |
+| Teknik | Uygulandığı Yer | Sağladığı Garanti |
 |---|---|---|
-| Bileşik yabancı anahtar | `kayit (sube_id, ders_id, donem_id) → sube` | Kaydın ders/dönem bilgisi şubeyle çelişemez |
-| İki bileşik yabancı anahtar | `not_kaydi` | Puanın bileşeni ile kaydın şubesi aynı olmak zorunda |
-| Kısmi UNIQUE indeks | `ux_kayit_aktif` | Aynı dönem aynı dersin iki aktif şubesi olamaz |
-| Birincil anahtar ile çakışma | `ogrenci_slot` | Aynı saat diliminde iki ders olamaz (eşzamanlı isteklerde de) |
-| EXCLUDE | `danismanlik`, `akts_limit_kural` | Tek aktif danışman; GNO aralıkları çakışmaz |
-| Durum geçiş tablosu + tetikleyici | `kayit_gecis` | Yalnız izinli durum geçişleri |
-| Ertelenebilir kısıt | `ctrg_bilesen_agirlik` | Bileşen ağırlıkları işlem sonunda 100 |
-| Satır kilidi | `fn_kayit_kurallar` | Eşzamanlı kesinleştirmede AKTS limiti aşılmaz |
-| Hash zinciri + yazma yasağı | `denetim_log` | Log oynaması ele verilir; UPDATE/DELETE/TRUNCATE yasak |
-| Recursive CTE | `fn_onkosul_dongu` | Önkoşul grafı döngüsüz (DAG) kalır |
+| Bileşik yabancı anahtar (Program-Müfredat) | `ogrenci (mufredat_id, program_id) -> mufredat` | Öğrencinin kayıtlı olduğu program ile müfredatının programı birbiriyle çelişemez |
+| Bileşik yabancı anahtar (Şube-Kayıt) | `kayit (sube_id, ders_id, donem_id) -> sube` | Kaydın ders ve dönem bilgisi şubeyle çelişemez |
+| Çift bileşik yabancı anahtar | `not_kaydi -> kayit` ve `degerlendirme_bileseni` | Girilen puanın bileşeni ile öğrencinin kayıtlı olduğu şube aynı olmak zorundadır |
+| Kısmi tekil indeks | `ux_kayit_aktif` | Aynı dönemde aynı dersin iki aktif şubesine kayıt yapılamaz |
+| Birincil anahtar tabanlı zaman kilidi | `ogrenci_slot (ogrenci_id, donem_id, gun, ders_saati)` | Paralel işlemlerde dahi aynı gün ve saatte iki ders alınamaz |
+| GiST `EXCLUDE` kısıtı | `danismanlik`, `akts_limit_kural` | Bir öğrencinin çakışan tarihlerde iki danışmanı olamaz; GNO aralıkları kesişemez |
+| Durum geçiş tablosu | `kayit_gecis` + `fn_kayit_kurallar` | Yalnızca izinli kayıt durumu geçişleri (`sepet -> onay_bekliyor -> onayli` vb.) çalışır |
+| Ertelenebilir kısıt tetikleyicisi | `ctrg_bilesen_agirlik` (`DEFERRABLE INITIALLY DEFERRED`) | Değerlendirme bileşenlerinin ağırlık toplamı hareket sonunda tam `100` olmalıdır |
+| Satır kilitleme (`FOR UPDATE`) | `fn_kayit_kurallar`, `fn_toplu_kayit_kilitle` | Eşzamanlı kesinleştirmede AKTS aşımını ve ters sıralı kilitlenmeyi önler |
+| Özyinelemeli CTE (`WITH RECURSIVE`) | `fn_onkosul_dongu` | Önkoşul grafında döngü (cycle) oluşmasını engeller |
+| Kriptografik özet zinciri | `denetim_log`, `fn_denetim_dogrula` | Log satırlarının silinmesini veya değiştirilmesini engeller ve bütünlüğü doğrular |
 
-## 5. Uygulanan kurallar (`sql/002_kurallar.sql`)
+## 5. Algoritmalar ve Analitik Katman
 
-- Kayıt yalnız dönemin kayıt penceresinde kesinleştirilir; onaylı dersi bırakma ekle-bırak penceresiyle sınırlı (`DONEM_KAPALI`)
-- Önkoşul, gerekli minimum notla geçilmeden ders alınamaz (`ONKOSUL_EKSIK`); önkoşul grafında döngü yasak
-- Saat çakışması reddedilir (`CAKISMA`); aynı dönem aynı dersin ikinci şubesi reddedilir
-- Dönemlik AKTS, GNO'ya göre değişen sınırı aşamaz (`AKTS_ASIMI`)
-- Kayıt durumu yalnız izinli geçişlerle değişir (`GECERSIZ_GECIS`); sepet → onay bekliyor → onaylı / reddedildi / bırakıldı
-- Onay/red yalnızca öğrencinin güncel danışmanı verebilir (`YETKISIZ`); red ve düzeltme isteği gerekçe ister
-- Not bileşen ağırlıkları toplamı 100 olmalı; harf notu puandan hesaplanır, elle girilmez
-- GNO: AKTS ağırlıklı; tekrar alınan derste hangi sonucun sayılacağı parametrede (`son` / `en_yuksek`)
-- Kritik tablolardaki her değişiklik hash zincirli, değiştirilemez denetim loguna yazılır
+- **Mezuniyet Denetimi (`fn_mezuniyet_denetim`):** Başarılan dersleri gereksinim gruplarına öncelik sırasıyla eşleştirir; `cift_sayim = false` olan gruplarda kullanılan dersleri tüketir. İkinci parametre ile farklı bir müfredata karşı What-If simülasyonu çalıştırır.
+- **Topolojik Ders Planlama ve Kritik Yol (`fn_ders_plani`, `fn_en_erken_mezuniyet`):** Kalan zorunlu dersleri önkoşul bağımlılıkları ve dönemlik AKTS sınırı altında dönemlere yerleştirir; DAG üzerindeki en uzun bağımlılık zincirini hesaplar.
+- **Açıklanabilir Akademik Risk Motoru (`app/ai/risk_motor.py`, `betikler/risk_modeli_egit.py`):** Sentetik eğitim/test ayrımı (`%70 / %30`, sabit tohum `42`) ile eğitilen standartlaştırılmış lojistik regresyon modelinin katsayılarını ve değerlendirme metriklerini `model_surum` tablosunda saklar; öğrenci bazlı tahminleri `risk_tahmin` tablosuna yazar.
+- **3 Katmanlı Doğal Dil SQL Koruması (`app/ai/sql_koruma.py`):** Yalnızca izinli okuma görünümlerine ve tekil `SELECT` ifadelerine izin verir; sistem kataloglarını, kilitleme ifadelerini ve veri değiştirme komutlarını reddeder.
 
-## 6. Algoritmalar
+## 6. Doğrulama ve Laboratuvar Senaryoları
 
-**Uygulandı ve test edildi:** önkoşul denetimi (+ döngü koruması), çakışma, AKTS limiti + kilit, GNO ve geçerli sonuç seçimi, not → harf hesabı, danışman onayı akışı, denetim zinciri ve (`sql/004_mezuniyet.sql`):
-- **`fn_mezuniyet_denetim`:** geçilen dersleri gereksinim gruplarına öncelik sıralı açgözlü eşleştirir; `cift_sayim = false` olan grup seçtiği dersleri tüketir. Kesin çözüm zor bir problem olduğu için gerçek denetim sistemleri de sezgisel eşleştirme kullanır. İkinci parametre **What-If** sağlar (aynı öğrenci başka müfredata karşı denetlenir; ders kataloğunun ortak olduğu varsayılır).
-- **`fn_mezuniyet_ozet`:** toplam AKTS + GNO eşiği + gruplar → `mezuniyet_uygun`.
-- **`fn_ders_plani`:** kalan zorunlu dersleri önkoşul ve AKTS limitine göre dönemlere dağıtır (kritik yol önceliğiyle açgözlü planlama). Önkoşulu yetersiz notla geçilmiş ders tekrar planlanır.
-- **`fn_en_erken_mezuniyet`:** önkoşul grafında en uzun yol = en az dönem sayısı; AKTS limitiyle gerçek dönem sayısı. Sınırlama: yalnızca zorunlu dersleri planlar, seçmeli açığını hesaba katmaz.
-
-**Sıradaki:**
-- **Risk bayrakları:** SQL view'ları (GNO eşiği, zorunlu derste FF, devamsızlık, AKTS gerisi, önkoşul blokajı).
-- **Risk skoru:** scikit-learn; OULAD ile eğitilir, yalnızca iki tarafta da hesaplanabilen özellikler kullanılır; demografik alanlar özellik olmaz; sonuç `risk_tahmin` tablosuna model sürümü ve özellikleriyle yazılır.
-
-## 7. AI katmanı
-
-1. Kural tabanlı bayraklar (SQL) + açıklanabilir risk skoru (lojistik regresyon → gradyan artırma). Karar vermez; yalnız danışmana gösterilir.
-2. Opsiyonel: ders seçiminde tahmini not (geçmiş sonuçlardan).
-3. Opsiyonel: not değişikliği anomali tespiti (denetim logu üzerinde).
-
-Sınırlılık: sentetik veride model yalnızca üretim kurallarını öğrenir; gerçek doğrulama OULAD üzerinde yapılır ve raporda ayrı yazılır.
-
-## 8. Ekranlar (giriş + 6) ve yetki
-
-Yerleşim (İTÜ OBS gibi): solda menü (`QListWidget`), sağda sayfalar (`QStackedWidget`). Tablolar için `QTableView` + `QAbstractTableModel`; haftalık program ızgarası `QTableWidget` (12 ders saati × gün, `sube_saat` ile birebir).
-
-0. **Giriş:** demo için kullanıcı seçimi (öğrenci / danışman / öğretim üyesi / sekreter / yönetici); seçilen kullanıcı kimliği veritabanına her işlemde bildirilir (satır düzeyi güvenliğin temeli)
-
-1. **Ana sayfa:** sınıf, AKTS, DNO/GNO kartları, dönem çizelgesi (öğrenci)
-2. **Ders seçimi:** arama, sepet, haftalık takvim önizlemesi, Kontrol Et → Kesinleştir, durum sekmeleri (öğrenci)
-3. **Notlar/transkript** (öğrenci; danışman kendi danışanlarını görür)
-4. **Mezuniyetime Ne Kaldı?** (öğrenci, danışman)
-5. **Danışman paneli:** onay kuyruğu, riskli danışanlar (danışman)
-6. **Yönetim/Demo:** parametreler, denetim logu, eşzamanlılık demosu (yönetici, sekreter)
-
-## 8.1 Demolar (hoca için)
-
-Demolar terminalden değil, uygulamadaki **Demo sayfasından butonla** çalışır: her eşzamanlı işlem kendi iş parçacığında ve kendi veritabanı bağlantısıyla koşar, sonuçlar canlı bir tabloda görünür. Çökme/kurtarma demosu uygulamadan yapılamaz (veritabanı sunucusunun durdurulması gerekir); nasıl gösterileceği hocaya sorulmalı.
-
-
-| Demo | Durum |
-|---|---|
-| **AKTS yarışı:** `akts_kilidi='kapali'` iken iki eşzamanlı kesinleştirme limiti aşar (ölçüm: dönemlik AKTS 36 > 30); `'acik'` iken biri `AKTS_ASIMI` ile reddedilir (ölçüm: 30) | İki ayrı bağlantıyla denendi |
-| **Kilitlenme:** iki işlem iki kaydı ters sırada günceller → `deadlock detected`; çözüm: kilitleri hep aynı sırada al | Planlandı |
-| **Silinen notu geri alma:** yedekten geri dönüş (+ denetim logu ile kimin sildiği) | Planlandı |
-| **İndeks öncesi/sonrası:** büyük `kayit`/`not_kaydi` verisinde EXPLAIN ANALYZE | Planlandı |
-
-## 9. Teknoloji
-
-PostgreSQL 16+, Python, **PySide6 (Qt 6)**, **psycopg 3**, scikit-learn; paketleme PyInstaller (`--windowed`, terminal penceresiz). Veritabanı seçimi hoca onayına tabi.
-
-**Neden PySide6:** Qt, C++ bilen biri için tanıdık (sinyal/slot, layout); proje tablo ağırlıklı ve Qt'de tablo/model-görünüm hazır; arka plan iş parçacıklarıyla eşzamanlılık demosu doğal; PyInstaller ile çift tıklanan uygulama çıkar.
-
-**Neden QtSql değil psycopg:** Qt'nin PostgreSQL sürücüsü (QPSQL) sistemdeki PostgreSQL istemci kütüphanelerine dayanır; paketlenmiş uygulamada "driver not loaded" hatası sık görülür. `psycopg[binary]` kendi kütüphanesini getirir, bu yüzden bağlantı `psycopg` ile, tablo gösterimi özel `QAbstractTableModel` ile yapılır.
-
-**Önerilen klasör yapısı:** `app/main.py`, `app/db.py` (bağlantı, fonksiyon çağrıları, hata kodu → mesaj), `app/ekranlar/` (giriş, ana sayfa, ders seçimi, notlar, mezuniyet, danışman, yönetim/demo), `app/modeller.py` (tablo modelleri).
-
-**Demo bilgisayarı:** PostgreSQL kurulu olmalı; uygulama yalnızca bağlantı bilgisini (`.env`) okur.
-
-**Oracle'a geçersen:** `jsonb` → JSON; `daterange`/EXCLUDE → tetikleyici (çakışma zaten `ogrenci_slot` birincil anahtarıyla DBMS-bağımsız çözülüyor); `FOR UPDATE SKIP LOCKED` Oracle'da da var; Flashback Query (`AS OF TIMESTAMP`) "silinen notu geri alma" demosunu kolaylaştırır. Ücretsiz sürüm sınırları: 2 CPU, 2 GB RAM, 12 GB kullanıcı verisi.
-
-## 10. Çalıştırma
-
-```
-createdb obs
-psql -d obs -f sql/001_sema.sql
-psql -d obs -f sql/002_kurallar.sql
-psql -d obs -f sql/003_ornek_veri.sql      # süper kullanıcı ile
-psql -d obs -f sql/004_mezuniyet.sql
-psql -d obs -f tests/001_testler.sql       # 42 test, çıktı: PASS / FAIL
-psql -d obs -f tests/002_mezuniyet_testleri.sql   # 20 test
-```
-
-Uygulama (sonraki aşama): `pip install PySide6 "psycopg[binary]"` sonra `python app/main.py`; paketlemek için `pyinstaller --windowed app/main.py`.
-
-`003` dosyasındaki harf notu katsayıları, AKTS limitleri ve tüm kişi/ders verileri **örnektir**; gerçek değerleri Fırat Üniversitesi yönetmeliğinden alıp parametre tablolarına yaz.
-
-## 11. Yol haritası
-
-Ayrıntılı plan: `UYGULAMA_PLANI.md` (aşamalar A–H) · API ve ekranlar: `VERITABANI_API_VE_EKRANLAR.md` · rapor: `RAPOR_ISKELETI.md`.
-
-- [x] Şema (33 tablo), kurallar, örnek veri, 62 test
-- [ ] Hocaya sor: DBMS, çökme/kurtarma demosunun nasıl gösterileceği, teslim aşamaları, yapay zekâ yardımı politikası (arayüz kararı verildi: masaüstü)
-- [x] Mezuniyet denetimi, What-If, ders planı, en erken mezuniyet (`004_mezuniyet.sql`)
-- [ ] Risk bayrakları (SQL view'ları)
-- [ ] PySide6 uygulaması: `db.py` + giriş + 6 ekran + Demo sayfası
-- [ ] PyInstaller ile paketleme (terminal penceresiz)
-- [ ] Risk skoru (OULAD) ve `risk_tahmin` yazımı
-- [ ] Satır düzeyi güvenlik (öğrenci/danışman/öğretim üyesi görünürlüğü)
-- [ ] Rapor (bu belgedeki başlıklar iskelet olarak kullanılabilir)
+| Senaryo | Yöntem / Komut | Doğrulanan Davranış |
+|---|---|---|
+| AKTS yarış durumu | `tests/006_eszamanlilik_testi.py` ve GUI Yarış Sekmesi | `FOR UPDATE` açıkken paralel isteklerden yalnız biri geçer, diğeri `AKTS_ASIMI` alır |
+| MVCC yalıtım düzeyleri | `make demo-deadlock` ve GUI Yalıtım Sekmesi | `READ COMMITTED`, `REPEATABLE READ` ve `SERIALIZABLE` (`SQLSTATE 40001`) farkı |
+| Kilitlenme ve önleme | `make demo-deadlock` ve GUI Deadlock Sekmesi | Ters sırada `SQLSTATE 40P01`, `fn_toplu_kayit_kilitle` ile `0` kilitlenme |
+| İndeks ve sorgu optimizasyonu | `make demo-explain` | Deterministik şube seçiminde `Seq Scan` -> `Index Scan` geçişi ve düşük seçicilik analizi |
+| Mantıksal yedekleme ve geri alma | `make backup` ve GUI Denetim Sekmesi | `pg_dump -Fc` / `pg_restore` doğrulaması ve `fn_not_sil` -> `fn_not_geri_al` ile SHA-256 zinciri bozulmadan kurtarma |
