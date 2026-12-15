@@ -41,8 +41,6 @@ __all__ = [
     "AIDemoEtiket",
     "AIDugme",
     "AIRozet",
-    "ai_baslik_satiri",
-    "ai_kontrast_raporu",
     "ai_rozet_metni",
     "ROL_IZINLI_FONKSIYONLAR",
     "ROL_IZINLI_GORUNUMLER",
@@ -84,8 +82,6 @@ _KIMLIK_SEMBOLLERI = {
     "AIDemoEtiket",
     "AIDugme",
     "AIRozet",
-    "ai_baslik_satiri",
-    "ai_kontrast_raporu",
     "ai_rozet_metni",
 }
 

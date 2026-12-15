@@ -115,8 +115,8 @@ SQL testleri `BEGIN ... ROLLBACK` bloğu içinde çalıştığı için veritaban
 |---|---|---:|---|
 | `tests/001_testler.sql` | GNO, AKTS sınırı, önkoşul, saat çakışması, durum makinesi, `EXCLUDE`, ağırlık toplamı ve denetim zinciri | 42 | **42 PASS** |
 | `tests/002_mezuniyet_testleri.sql` | Gereksinim grupları, çift sayım, What-If ve ders planlama | 20 | **20 PASS** |
-| `tests/004_api_testleri.sql` | API fonksiyonları, `MUFREDAT_DISI`, gerekçeli düzeltme, not silme/geri alma ve belge doğrulama | 19 | **19 PASS** |
+| `tests/004_api_testleri.sql` | API fonksiyonları, `MUFREDAT_DISI`, gerekçeli ret/düzeltme, not silme/geri alma, yönetici kayıt ekleme ve belge doğrulama | 23 | **23 PASS** |
 | `tests/005_yetki_testleri.sql` | `obs_login`, `fn_kimlik_dogrula`, 5 rol için RLS görünürlüğü ve doğrudan yazma yasağı | 17 | **17 PASS** |
 | `tests/006_eszamanlilik_testi.py` | İki paralel iş parçacığında `FOR UPDATE` ile AKTS yarış durumu testi | 1 | **1 PASS** |
 | `tests/007_ai_sql_guvenlik_testi.py` | SQL koruma katmanı, risk modeli, ders önerisi ve hata çevirisi birim testleri | 19 | **19 PASS** |
-| **Toplam** | **Tüm SQL ve Python Testleri** | **118** | **118 PASS / 0 FAIL** |
+| **Toplam** | **Tüm SQL ve Python Testleri** | **122** | **122 PASS / 0 FAIL** |

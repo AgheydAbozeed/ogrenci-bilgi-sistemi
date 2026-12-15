@@ -1,10 +1,8 @@
-"""AI bileşenleri için ortak görsel kimlik, rozet ve kontrast yardımcıları."""
+"""AI bileşenleri için ortak görsel kimlik ve rozet bileşenleri."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
-
-from app.tema import ACIK_PALET, KOYU_PALET, kontrast_orani
+from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QWidget
 
 VARSAYILAN_MODEL_SURUM = "model v1"
 
@@ -22,23 +20,6 @@ def ai_rozet_metni(
         yuzde = max(0, min(100, int(round(float(guven)))))
         metin += f" - karar marjı %{yuzde}"
     return metin
-
-
-def ai_kontrast_raporu() -> dict[str, dict[str, float | bool]]:
-    """AI görsel kimlik renk çiftlerinin WCAG 2.x AA (4.5:1) kontrast denetimini döndürür."""
-    ciftler = {
-        "acik_dugme": (ACIK_PALET["ai_dugme_metin"], ACIK_PALET["ai_dugme"]),
-        "acik_rozet": (ACIK_PALET["ai_rozet_metin"], ACIK_PALET["ai_rozet_zemin"]),
-        "koyu_rozet": (KOYU_PALET["ai_rozet_metin"], KOYU_PALET["ai_rozet_zemin"]),
-    }
-    rapor: dict[str, dict[str, float | bool]] = {}
-    for ad, (fg, bg) in ciftler.items():
-        oran = round(kontrast_orani(fg, bg), 1)
-        rapor[ad] = {
-            "oran": oran,
-            "wcag_aa": oran >= 4.5,
-        }
-    return rapor
 
 
 class AIRozet(QLabel):
@@ -99,29 +80,3 @@ class AIDugme(QPushButton):
         super().__init__(etiket, parent)
         self.setObjectName("AIDugme")
         self.setCursor(Qt.PointingHandCursor)
-
-
-def ai_baslik_satiri(
-    baslik: str,
-    model: str = VARSAYILAN_MODEL_SURUM,
-    guven: int | float | None = None,
-    demo_goster: bool = True,
-    parent: QWidget | None = None,
-) -> tuple[QWidget, AIRozet]:
-    """Başlık, AIRozet ve AIDemoEtiket içeren üst şerit bileşeni döndürür."""
-    kapsayici = QWidget(parent)
-    yerlesim = QHBoxLayout(kapsayici)
-    yerlesim.setContentsMargins(0, 0, 0, 0)
-    yerlesim.setSpacing(8)
-
-    lbl_baslik = QLabel(f"<b>{baslik}</b>")
-    yerlesim.addWidget(lbl_baslik)
-
-    rozet = AIRozet(model=model, guven=guven, parent=kapsayici)
-    yerlesim.addWidget(rozet)
-
-    if demo_goster:
-        yerlesim.addWidget(AIDemoEtiket(parent=kapsayici))
-
-    yerlesim.addStretch()
-    return kapsayici, rozet

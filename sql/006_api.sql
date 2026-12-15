@@ -410,10 +410,12 @@ SELECT s.sube_id, s.donem_id, d.kod AS ders_kod, d.ad AS ders_ad, s.sube_no,
  WHERE s.ogretim_uyesi_id = nullif(current_setting('app.kullanici_id', true), '')::int;
 
 CREATE OR REPLACE VIEW v_sube_ogrencileri WITH (security_invoker = true) AS
-SELECT k.sube_id, k.kayit_id, o.ogrenci_no, kk.ad || ' ' || kk.soyad AS ad_soyad, k.durum
+SELECT k.sube_id, k.kayit_id, o.ogrenci_no, kk.ad || ' ' || kk.soyad AS ad_soyad, k.durum,
+       ks.ortalama_puan, ks.harf
   FROM kayit k
   JOIN ogrenci o ON o.kisi_id = k.ogrenci_id
   JOIN kisi kk   ON kk.kisi_id = o.kisi_id
+  LEFT JOIN kayit_sonuc ks ON ks.kayit_id = k.kayit_id
  WHERE k.durum IN ('onay_bekliyor','onayli');
 
 CREATE OR REPLACE VIEW v_bilesenler WITH (security_invoker = true) AS
@@ -540,6 +542,7 @@ END $$;
 CREATE OR REPLACE FUNCTION fn_kesinlestir_hepsi()
 RETURNS TABLE (kayit_id int, sonuc text, mesaj text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE v_ogr int := fn_oturum_kisi_id(); r record;
 BEGIN
   FOR r IN
@@ -891,6 +894,7 @@ END $$;
 CREATE OR REPLACE FUNCTION fn_belge_dogrula(p_kod text)
 RETURNS TABLE (gecerli boolean, ogrenci_no text, tur text, uretim_zamani timestamptz)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE b record; v_guncel_hash text; v_no text;
 BEGIN
   SELECT * INTO b FROM belge WHERE dogrulama_kodu = p_kod;

@@ -239,6 +239,3 @@ QDockWidget::title {{
     border-bottom: 1px solid {p['kenarlik']};
 }}
 """
-
-
-OBS_STIL = stil_uret()

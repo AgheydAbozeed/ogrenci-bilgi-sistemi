@@ -99,8 +99,8 @@ INSERT INTO danismanlik (ogrenci_id, danisman_id, gecerlilik)
 INSERT INTO donem (yil, tur, kayit_baslangic, kayit_bitis, ekle_birak_bitis, donem_sonu) VALUES
   (2025, 'guz',   '2025-09-08', '2025-09-12', '2025-09-26', '2026-01-23'),
   (2025, 'bahar', '2026-02-09', '2026-02-13', '2026-02-27', '2026-06-12'),
-  (2026, 'guz',   now() - interval '7 days', now() + interval '7 days',
-                  now() + interval '14 days', now() + interval '90 days');
+  (2026, 'guz',   now() - interval '30 days', now() + interval '60 days',
+                  now() + interval '90 days', now() + interval '180 days');
 
 -- Subeler ------------------------------------------------------------------
 INSERT INTO sube (ders_id, donem_id, sube_no, ogretim_uyesi_id)

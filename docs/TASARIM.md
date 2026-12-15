@@ -1,7 +1,7 @@
 # Öğrenci Bilgi Sistemi: Sistem ve Veri Modeli Tasarımı
 
 **Odak:** İlişkisel veritabanı tasarımı ve veri bütünlüğü. İş kuralları arayüz kodunda değil doğrudan PostgreSQL katmanında (kısıtlar, tetikleyiciler, PL/pgSQL fonksiyonları ve RLS politikaları) uygulanır.
-**Durum:** 31 ilişkisel tablo, 22 görünüm, 60 fonksiyon, 41 RLS politikası, 26 ikincil B-Tree indeksi, PySide6 masaüstü arayüzü ve 126 otomatik test tamamlanıp doğrulandı.
+**Durum:** 31 ilişkisel tablo, 22 görünüm, 60 fonksiyon, 41 RLS politikası, 26 ikincil B-Tree indeksi, PySide6 masaüstü arayüzü ve 122 otomatik test tamamlanıp doğrulandı.
 **Platform:** Python 3, PySide6 (Qt 6) ve `psycopg` 3 tabanlı masaüstü uygulaması.
 
 ## 1. Amaç ve Kapsam

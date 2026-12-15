@@ -57,10 +57,6 @@ class Veritabani:
         self.oturum = OturumBaglami()
 
     @property
-    def conninfo(self) -> str:
-        return self.dsn
-
-    @property
     def kisi_id(self) -> int | None:
         return self.oturum.kisi_id
 

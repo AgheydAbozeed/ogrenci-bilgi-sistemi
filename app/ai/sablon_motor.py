@@ -44,10 +44,6 @@ class AsistanYaniti:
     sure_ms: float = 0.0
     oneriler: list[str] = field(default_factory=list)
 
-    @property
-    def iki_cumle_ozet(self) -> str:
-        return f"{self.cumle_1} {self.cumle_2}".strip()
-
 
 @dataclass
 class NiyetSablonu:

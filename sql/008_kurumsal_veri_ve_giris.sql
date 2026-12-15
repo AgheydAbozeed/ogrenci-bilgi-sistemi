@@ -674,7 +674,8 @@ RETURNS TABLE (
   program_ad text,
   giris_yili smallint
 )
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE
   v_no text := btrim(coalesce(p_kullanici_no, ''));
   v_sifre text := btrim(coalesce(p_sifre, ''));

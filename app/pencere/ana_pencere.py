@@ -310,7 +310,7 @@ class AnaPencere(QMainWindow):
             btn = QPushButton(etiket)
             btn.setProperty("_ikon_ad", ikon_ad)
             btn.setIconSize(QSize(18, 18))
-            btn.setToolTip(f"{etiket.replace('&&', '&').strip()} (Kısayol: Ctrl+{idx + 1})")
+            btn.setToolTip(f"{etiket.strip()} (Kısayol: Ctrl+{idx + 1})")
             btn.clicked.connect(lambda _, i=idx: self.sekme_sec(i))
             self.menu_lay.addWidget(btn)
             self.menu_butonlari.append(btn)

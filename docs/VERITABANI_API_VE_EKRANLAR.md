@@ -24,8 +24,8 @@ PySide6 masaüstü uygulaması veritabanı tablolarına doğrudan yazmaz; yalnı
 | `v_transkript` | `ogrenci_no`, `ad_soyad`, `yil`, `donem`, `kod`, `ders_adi`, `akts`, `harf`, `katsayi`, `durum` | `rol_ogrenci`, `rol_danisman` | Not Bilgileri ve Transkript |
 | `v_not_detay` | `kayit_id`, `bilesen_id`, `ders_kod`, `bilesen`, `agirlik`, `puan`, `ilan_edildi` | `rol_ogrenci`, `rol_ogretim_uyesi` | Not Bilgileri / Şube Notları |
 | `v_onay_kuyrugu` | `kayit_id`, `ogrenci_id`, `ogrenci_no`, `ad_soyad`, `ders_kod`, `akts`, `gno` | `rol_danisman` | Danışman Onay Kuyruğu |
-| `v_danisanlarim` | `ogrenci_id`, `ogrenci_no`, `ad_soyad`, `gno`, `gecilen_akts`, `risk_skoru` | `rol_danisman` | Danışanlarım ve Risk Paneli |
-| `v_danisan_risk_ozellik` | `ogrenci_id`, `gno`, `basarisiz_akts`, `devamsizlik_orani`, `geciken_zorunlu_ders` | `rol_danisman`, `rol_yonetici` | AI Merkezi ve Risk Motoru |
+| `v_danisanlarim` | `ogrenci_id`, `ogrenci_no`, `ad_soyad`, `gno`, `gecilen_akts` | `rol_danisman` | Danışanlarım ve Risk Paneli |
+| `v_danisan_risk_ozellik` | `ogrenci_id`, `gno`, `basarisiz_ders_sayisi`, `katilim_yuzde`, `odev_ort_puan`, `aktif_donem_akts`, `kayitli_skor` | `rol_danisman`, `rol_yonetici` | AI Merkezi ve Risk Motoru |
 | `v_sube_listem` | `sube_id`, `donem_id`, `ders_kod`, `ders_ad`, `sube_no`, `ogrenci_sayisi` | `rol_ogretim_uyesi` | Şubelerim ve Notlar |
 | `v_sube_ogrencileri` | `sube_id`, `kayit_id`, `ogrenci_no`, `ad_soyad`, `durum`, `ortalama_puan`, `harf` | `rol_ogretim_uyesi` | Şubelerim ve Notlar |
 | `v_bilesenler` | `sube_id`, `bilesen_id`, `ad`, `agirlik` | `rol_ogretim_uyesi`, `rol_ogrenci` | Şubelerim ve Notlar |
@@ -33,9 +33,9 @@ PySide6 masaüstü uygulaması veritabanı tablolarına doğrudan yazmaz; yalnı
 | `v_parametreler` | `anahtar`, `deger`, `aciklama` | tüm roller | Yönetici Paneli |
 | `v_denetim_log` | `log_id`, `zaman`, `kullanici`, `tablo`, `islem`, `kayit_pk`, `eski`, `yeni`, `gerekce` | `rol_yonetici` | Yönetici Denetim Günlüğü |
 | `v_silinen_notlar` | `log_id`, `zaman`, `kullanici`, `kayit_pk`, `eski` | `rol_yonetici` | Not Kurtarma |
-| `v_yonetici_ogrenciler` | `kisi_id`, `ogrenci_no`, `ad_soyad`, `program_ad`, `giris_yili`, `gno` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
-| `v_yonetici_akademisyenler` | `kisi_id`, `kullanici_no`, `unvan`, `ad_soyad`, `bolum_ad`, `roller` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
-| `v_yonetici_dersler` | `ders_id`, `kod`, `ad`, `akts`, `onkosul_kodlari`, `aktif_sube_sayisi` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
+| `v_yonetici_ogrenciler` | `kisi_id`, `ogrenci_no`, `ad_soyad`, `program_ad`, `giris_yili`, `gno`, `danisman_ad` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
+| `v_yonetici_akademisyenler` | `kisi_id`, `kullanici_no`, `unvan`, `ad_soyad`, `bolum_ad`, `aktif_sube_sayisi`, `danisan_sayisi` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
+| `v_yonetici_dersler` | `ders_id`, `kod`, `ad`, `akts`, `onkosullar`, `aktif_sube_sayisi` | `rol_yonetici`, `rol_sekreter` | Kayıt Ekleme Paneli |
 
 ## 3. Yazma ve Hesaplama Fonksiyonları
 
@@ -63,7 +63,8 @@ PySide6 masaüstü uygulaması veritabanı tablolarına doğrudan yazmaz; yalnı
 | `fn_not_geri_al` | `p_log_id bigint` | `(kayit_id, bilesen_id, geri_yuklenen_puan)` | `rol_ogretim_uyesi`, `rol_yonetici` |
 | `fn_yoklama_gir` | `p_kayit`, `p_tarih`, `p_katildi` | `void` | `rol_ogretim_uyesi` |
 | `fn_donem_ac`, `fn_sube_ac`, `fn_sube_saat_ekle`, `fn_danisman_ata` | dönem / şube / danışman parametreleri | `id` / `void` | `rol_sekreter`, `rol_yonetici` |
-| `fn_yonetici_ogrenci_ekle`, `fn_yonetici_ogretmen_ekle`, `fn_yonetici_ders_ekle` | kayıt form alanları | yeni kayıt özeti | `rol_sekreter`, `rol_yonetici` |
+| `fn_yonetici_ogrenci_ekle`, `fn_yonetici_ders_ekle` | kayıt form alanları | yeni kayıt özeti | `rol_sekreter`, `rol_yonetici` |
+| `fn_yonetici_ogretmen_ekle` | akademisyen form alanları | yeni kayıt özeti | `rol_yonetici` |
 | `fn_parametre_guncelle`, `fn_denetim_dogrula` | anahtar/değer veya parametresiz | `void` / bozuk `log_id` | `rol_yonetici` |
 | `fn_toplu_kayit_kilitle`, `fn_kayit_kilitle_tek` | `int[]` / `int` | kilitlenen kayıt bilgisi | tüm uygulama rolleri |
 
@@ -72,8 +73,8 @@ PySide6 masaüstü uygulaması veritabanı tablolarına doğrudan yazmaz; yalnı
 | Tablo Grubu | Öğrenci | Danışman | Öğretim Üyesi | Sekreter | Yönetici |
 |---|---|---|---|---|---|
 | `kayit`, `kayit_onay`, `ogrenci_slot` | Yalnız kendisi | Aktif danışanları | Kendi şubeleri | Tümü | Tümü |
-| `not_kaydi` | Kendisi (`ilan_edildi = true`) | Danışanları (`ilan_edildi = true`) | Kendi şubeleri | Tümü | Tümü |
-| `kayit_sonuc`, `yoklama` | Yalnız kendisi | Aktif danışanları | Kendi şubeleri | Tümü | Tümü |
+| `not_kaydi` | Kendisi (`ilan_edildi = true`) | Danışanları (`ilan_edildi = true`) | Kendi şubeleri | Tümü | Erişim yok |
+| `kayit_sonuc`, `yoklama` | Yalnız kendisi | Aktif danışanları | Kendi şubeleri | Tümü | Erişim yok |
 | `ogrenci`, `kisi` (`sifre` sütunu hariç) | Yalnız kendisi | Aktif danışanları | Şubesindeki öğrenciler | Tümü | Tümü |
 | `kisi.sifre` (kolon yetkisi) | Erişim yok | Erişim yok | Erişim yok | Erişim yok | Erişim yok |
 | `risk_tahmin` | Erişim yok | Aktif danışanları | Erişim yok | Erişim yok | Tümü |
@@ -112,5 +113,5 @@ PySide6 masaüstü uygulaması veritabanı tablolarına doğrudan yazmaz; yalnı
    - `kisisel_takvim.py`: Kimlik, danışman ve dönem kayıt takvimi bilgileri.
 3. **Danışman Ekranları (`app/ekranlar/danisman/`):** `onay_kuyrugu.py` (tekil/toplu onay, gerekçeli ret, düşük GNO vurgusu) ve `risk_paneli.py` (danışan risk analizi ve mezuniyet denetimi).
 4. **Öğretim Üyesi Ekranı (`app/ekranlar/ogretim_uyesi/panel.py`):** Değerlendirme bileşeni tanımlama, not girişi, ilan, gerekçeli düzeltme, gerekçeli not silme (`fn_not_sil`) ve yoklama kaydı.
-5. **Sekreterlik Ekranı (`app/ekranlar/sekreter/panel.py`):** Dönem/şube açma, şube saati tanımlama ve `daterange EXCLUDE` korumalı danışman atama.
-6. **Yönetici ve Laboratuvar Ekranları (`app/ekranlar/yonetici/`, `app/ekranlar/laboratuvar/`):** Sistem parametreleri, SHA-256 denetim günlüğü doğrulama, silinen notu logdan geri alma (`fn_not_geri_al`), canlı öğrenci/akademisyen/ders ekleme, ACID `SAVEPOINT`/`ROLLBACK` simülatörü ve 3 sekmeli eşzamanlılık/MVCC/deadlock laboratuvarı.
+5. **Sekreterlik Ekranı (`app/ekranlar/sekreter/panel.py`):** `daterange EXCLUDE` korumalı danışman atama ve danışmanlık geçerlilik geçmişi takibi.
+6. **Yönetici ve Laboratuvar Ekranları (`app/ekranlar/yonetici/`, `app/ekranlar/laboratuvar/`):** Sistem parametreleri, SHA-256 denetim günlüğü doğrulama, silinen notu logdan geri alma (`fn_not_geri_al`), canlı öğrenci/akademisyen/ders/şube ekleme, ACID `SAVEPOINT`/`ROLLBACK` simülatörü ve 3 sekmeli eşzamanlılık/MVCC/deadlock laboratuvarı.

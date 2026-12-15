@@ -27,12 +27,10 @@ from app.tema.palet import (
     tema_ayarlari,
     tema_kaydet,
 )
-from app.tema.qss import OBS_STIL, stil_uret
+from app.tema.qss import stil_uret
 from app.tema.rozetler import (
-    BOS_DURUM_MESAJLARI,
     DURUM_ROZETLERI,
     akts_cubuk_kurali,
-    bos_durum_mesaji,
     rozet_formatla,
 )
 
@@ -44,8 +42,6 @@ __all__ = [
     "YAZI_OLCEGI",
     "OLCULER",
     "DURUM_ROZETLERI",
-    "BOS_DURUM_MESAJLARI",
-    "bos_durum_mesaji",
     "bagil_parlaklik",
     "kontrast_orani",
     "tum_palet_kontrast_raporu",
@@ -56,7 +52,6 @@ __all__ = [
     "tema_kaydet",
     "aktif_palet",
     "stil_uret",
-    "OBS_STIL",
     "SVG_YOLLARI",
     "EMOJI_IKON_HARITASI",
     "ikon_adi_coz",

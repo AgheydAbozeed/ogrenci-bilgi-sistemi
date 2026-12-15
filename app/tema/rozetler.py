@@ -103,18 +103,6 @@ DURUM_ROZETLERI = {
     },
 }
 
-BOS_DURUM_MESAJLARI = {
-    "sepet": "Henüz ders eklemediniz. Soldaki listeden 'Sepete Ekle' ile başlayabilirsiniz.",
-    "onay_kuyrugu": "Şu anda onay bekleyen ders seçimi bulunmuyor.",
-    "notlar": "Bu dönem için henüz ilan edilmiş sınav veya ödev notu bulunmuyor.",
-    "transkript": "Henüz tamamlanmış dönem kaydı bulunmuyor.",
-    "genel": "Gösterilecek kayıt bulunamadı.",
-}
-
-
-def bos_durum_mesaji(anahtar: str = "genel") -> str:
-    return BOS_DURUM_MESAJLARI.get(anahtar, BOS_DURUM_MESAJLARI["genel"])
-
 
 def akts_cubuk_kurali(toplam_akts: int, sinir_akts: int) -> tuple[str, str, str]:
     """

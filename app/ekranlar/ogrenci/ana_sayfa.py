@@ -227,11 +227,11 @@ class OgrenciAnaSayfa(QWidget):
 
         hizli_butonlar = [
             ("ders_secimi", "  Ders Ekle / Çıkar", "Kısayol: Ctrl+2", lambda: self._sekme_ac(1)),
-            ("notlar", "  Akademik Durum && Transkript", "Kısayol: Ctrl+3", lambda: self._sekme_ac(2)),
-            ("saat", "  Kayıtlı Dersler && Program", "Ders Kayıt ve Program Ekranı", lambda: self._sekme_ac(1)),
+            ("notlar", "  Akademik Durum ve Transkript", "Kısayol: Ctrl+3", lambda: self._sekme_ac(2)),
+            ("saat", "  Kayıtlı Dersler ve Program", "Ders Kayıt ve Program Ekranı", lambda: self._sekme_ac(1)),
             ("grafik", "  Dönem Sonu Notları", "Not Bilgileri Ekranı", lambda: self._sekme_ac(2)),
-            ("mezuniyet", "  Mezuniyet && Önkoşul DAG", "Kısayol: Ctrl+4", lambda: self._sekme_ac(3)),
-            ("kullanici", "  Kişisel && Danışman Bilgileri", "Kısayol: Ctrl+5", lambda: self._sekme_ac(4)),
+            ("mezuniyet", "  Mezuniyet ve Önkoşul DAG", "Kısayol: Ctrl+4", lambda: self._sekme_ac(3)),
+            ("kullanici", "  Kişisel ve Danışman Bilgileri", "Kısayol: Ctrl+5", lambda: self._sekme_ac(4)),
         ]
         for idx, (ikon_ad, metin, ipucu, cb) in enumerate(hizli_butonlar):
             btn = QPushButton(metin)

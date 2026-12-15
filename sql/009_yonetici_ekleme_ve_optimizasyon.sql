@@ -117,6 +117,7 @@ CREATE OR REPLACE FUNCTION fn_yonetici_ogrenci_ekle(
 )
 RETURNS TABLE (kisi_id int, ogrenci_no text, ad_soyad text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE
   v_kul int := fn_oturum_kisi_id();
   v_ogr_no text;
@@ -235,6 +236,7 @@ CREATE OR REPLACE FUNCTION fn_yonetici_ogretmen_ekle(
 )
 RETURNS TABLE (kisi_id int, kullanici_no text, ad_soyad text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE
   v_kul int := fn_oturum_kisi_id();
   v_k_no text;
@@ -311,6 +313,7 @@ CREATE OR REPLACE FUNCTION fn_yonetici_ders_ekle(
 )
 RETURNS TABLE (ders_id int, kod text, acilan_sube_id int)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE
   v_kul int := fn_oturum_kisi_id();
   v_kod text := upper(trim(coalesce(p_kod, '')));
@@ -484,6 +487,7 @@ END $$;
 CREATE OR REPLACE FUNCTION fn_not_geri_al(p_log_id bigint)
 RETURNS TABLE (kayit_id int, bilesen_id int, geri_yuklenen_puan numeric)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
 DECLARE
   v_kul int := fn_oturum_kisi_id();
   v_yonetici_mi boolean;

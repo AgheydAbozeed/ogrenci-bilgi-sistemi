@@ -39,8 +39,8 @@ make backup         # pg_dump ile yedekleme ve denetim logundan silinen notu ger
 | Öğrenci | `23103` | Mehmet Kaya | `rol_ogrenci` | Düşük GNO, akademik risk senaryosu |
 | Öğrenci | `24101` | Elif Yıldız | `rol_ogrenci` | Önkoşul grafiği ve transkript doğrulama |
 | Akademisyen | `10101` | Prof. Dr. Ahmet Yılmaz | `rol_danisman`, `rol_ogretim_uyesi` | Danışman onay kuyruğu, risk ekranı ve şube not girişi |
-| Akademisyen | `10001` | Selin Arslan | `rol_sekreter` | Dönem/şube açma ve danışman atama |
-| Akademisyen | `10000` | Yavuz Yönetici | `rol_yonetici` | Sistem parametreleri, denetim logu ve kayıt ekleme |
+| Akademisyen | `10001` | Selin Arslan | `rol_sekreter` | Danışman atama ve geçerlilik aralığı takibi |
+| Akademisyen | `10000` | Yavuz Yönetici | `rol_yonetici` | Sistem parametreleri, denetim logu, öğrenci/hoca/ders/şube ekleme |
 
 ## 3. Klasör Yapısı
 

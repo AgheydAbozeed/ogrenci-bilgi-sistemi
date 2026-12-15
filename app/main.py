@@ -9,10 +9,10 @@ import sys
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from app.cekirdek import Veritabani
-from app.pencere import ROL_ADLARI, AnaPencere, GirisPenceresi
+from app.pencere import AnaPencere, GirisPenceresi
 from app.tema import stil_uret
 
-__all__ = ["ROL_ADLARI", "GirisPenceresi", "AnaPencere", "main"]
+__all__ = ["main"]
 
 
 def _loglama_kur() -> None:

@@ -86,6 +86,12 @@ SELECT pg_temp.esit_bekle('Danisman: Ada nin BIL101 kaydini onaylar',
          WHERE k.ogrenci_id = pg_temp.ogr('2026001') AND d.kod = 'BIL101' AND k.donem_id = fn_aktif_donem_id()),
        'onay'))::text = '')::text$q$, 'true');
 
+SELECT pg_temp.esit_bekle('Danisman: Ada nin MAT101 kaydini gerekceli reddeder',
+  $q$SELECT ((fn_danisman_karar_ben(
+       (SELECT k.kayit_id FROM kayit k JOIN ders d ON d.ders_id = k.ders_id
+         WHERE k.ogrenci_id = pg_temp.ogr('2026001') AND d.kod = 'MAT101' AND k.donem_id = fn_aktif_donem_id()),
+       'red', 'Program yogunlugu nedeniyle ertelendi'))::text = '')::text$q$, 'true');
+
 -- 5) Ogretim uyesi: tek cagrida bilesen belirleme, not giris, ilan, sonuc hesabi ve gerekceli duzeltme
 SELECT pg_temp.hata_bekle('Hoca1: Toplami 90 olan bilesen dizisi reddedilir',
   $q$SELECT fn_bilesenleri_belirle(pg_temp.sube_id('BIL101'), ARRAY['Vize','Final'], ARRAY[40, 50])$q$, 'AGIRLIK_TOPLAMI');
@@ -155,5 +161,31 @@ SELECT pg_temp.esit_bekle('Geri alma sonrasi SHA-256 denetim zinciri bozulmaz',
 SELECT set_config('app.kullanici_id', pg_temp.ogr('2025002')::text, true);
 SELECT pg_temp.esit_bekle('Cem: Belge uretir ve dogrulanir',
   $q$SELECT gecerli || '/' || ogrenci_no FROM fn_belge_dogrula(fn_belge_uret('transkript'))$q$, 'true/2025002');
+
+-- 7) Yonetici ogrenci / akademisyen / ders ekleme ve yeni hesabin giris dogrulamasi
+SELECT set_config('app.kullanici_id', pg_temp.kisi_eposta('yonetici@ornek.edu')::text, true);
+SELECT pg_temp.esit_bekle('Yonetici: Yeni ogrenci ekler ve bcrypt girisi dogrulanir',
+  $q$SELECT (SELECT ad_soyad FROM fn_kimlik_dogrula('ogrenci', s.ogrenci_no, '123456'))
+       FROM fn_yonetici_ogrenci_ekle(
+         'Kerem', 'Aydin', NULL, '26199',
+         (SELECT program_id FROM program ORDER BY program_id LIMIT 1),
+         2026::smallint, NULL, '123456'
+       ) s$q$, 'Kerem Aydin');
+
+SELECT pg_temp.esit_bekle('Yonetici: Yeni akademisyen ekler ve girisi dogrulanir',
+  $q$SELECT (SELECT ad_soyad FROM fn_kimlik_dogrula('akademisyen', s.kullanici_no, '123456'))
+       FROM fn_yonetici_ogretmen_ekle(
+         'Hakan', 'Tekin', NULL, '10199',
+         (SELECT bolum_id FROM bolum ORDER BY bolum_id LIMIT 1),
+         'Dr. Öğr. Üyesi', NULL, '123456'
+       ) s$q$, 'Hakan Tekin');
+
+SELECT pg_temp.esit_bekle('Yonetici: Yeni ders ve aktif donem subesi ekler',
+  $q$SELECT (acilan_sube_id > 0)::text
+       FROM fn_yonetici_ders_ekle(
+         'BIL499', 'Dagitik Sistemler', 6::smallint, 3::smallint, 0::smallint,
+         5::smallint, 'secmeli', NULL, 'DD',
+         pg_temp.kisi_eposta('hoca1@ornek.edu'), 5::smallint, 7::smallint
+       )$q$, 'true');
 
 ROLLBACK;

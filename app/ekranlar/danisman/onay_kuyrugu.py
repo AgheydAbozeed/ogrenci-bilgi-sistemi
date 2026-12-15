@@ -120,7 +120,7 @@ class DanismanOnayKuyrugu(QWidget):
             btn_ret = QPushButton("✖ Reddet")
             btn_ret.setObjectName("TehlikeBtn")
             btn_ret.setMinimumWidth(84)
-            btn_ret.clicked.connect(lambda _, x=kid: self.karar_ver(x, "ret"))
+            btn_ret.clicked.connect(lambda _, x=kid: self.karar_ver(x, "red"))
             h.addWidget(btn_onay)
             h.addWidget(btn_ret)
             self.tbl.setCellWidget(row, 6, w)
@@ -131,8 +131,10 @@ class DanismanOnayKuyrugu(QWidget):
         if not kayitlar:
             return
         try:
-            for r in kayitlar:
-                self.db.calistir("SELECT fn_danisman_karar_ben(%s, %s, %s)", (r["kayit_id"], "onay", None))
+            # Tüm onaylar tek transaction içinde: biri hata verirse hiçbiri kaydedilmez.
+            with self.db.atomik() as cur:
+                for r in kayitlar:
+                    cur.execute("SELECT fn_danisman_karar_ben(%s, %s, %s)", (r["kayit_id"], "onay", None))
             QMessageBox.information(
                 self,
                 "Toplu Onay Tamamlandı",
@@ -145,11 +147,14 @@ class DanismanOnayKuyrugu(QWidget):
 
     def karar_ver(self, kayit_id: int, karar: str):
         gerekce = None
-        if karar == "ret":
+        if karar == "red":
             metin, ok = QInputDialog.getText(self, "Ret Gerekçesi", "Lütfen ret gerekçesini girin (zorunlu):")
             if not ok:
                 return
-            gerekce = metin
+            gerekce = metin.strip()
+            if not gerekce:
+                QMessageBox.warning(self, "Gerekçe Gerekli", "Ret kararı için gerekçe yazmalısınız.")
+                return
         try:
             self.db.calistir("SELECT fn_danisman_karar_ben(%s, %s, %s)", (kayit_id, karar, gerekce))
             self.yenile()

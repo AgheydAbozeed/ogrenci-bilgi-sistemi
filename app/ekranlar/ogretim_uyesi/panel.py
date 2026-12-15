@@ -82,8 +82,10 @@ class OgretimUyesiPaneli(QWidget):
         l_ogr = QVBoxLayout(w_ogr)
         l_ogr.setContentsMargins(14, 10, 14, 10)
         l_ogr.addWidget(QLabel("<b>Şubedeki Öğrenciler (v_sube_ogrencileri)</b>"))
-        self.tbl_ogr = QTableWidget(0, 5)
-        self.tbl_ogr.setHorizontalHeaderLabels(["Kayıt #", "Öğrenci No", "Ad Soyad", "Kayıt Durumu", "İşlemler"])
+        self.tbl_ogr = QTableWidget(0, 6)
+        self.tbl_ogr.setHorizontalHeaderLabels(
+            ["Kayıt #", "Öğrenci No", "Ad Soyad", "Kayıt Durumu", "Ortalama / Harf", "İşlemler"]
+        )
         self.tbl_ogr.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.tbl_ogr.verticalHeader().setDefaultSectionSize(OLCULER["tablo_satir_yukseklik"])
         self.tbl_ogr.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -127,6 +129,7 @@ class OgretimUyesiPaneli(QWidget):
         bilesenler = self.db.sorgula("SELECT * FROM v_bilesenler WHERE sube_id = %s ORDER BY bilesen_id", (sube_id,))
         ogrenciler = self.db.sorgula("SELECT * FROM v_sube_ogrencileri WHERE sube_id = %s ORDER BY ogrenci_no", (sube_id,))
 
+        pal = aktif_palet()
         self.tbl_ogr.setUpdatesEnabled(False)
         self.tbl_ogr.setRowCount(0)
         for o in ogrenciler:
@@ -136,6 +139,17 @@ class OgretimUyesiPaneli(QWidget):
             self.tbl_ogr.setItem(r, 1, QTableWidgetItem(str(o["ogrenci_no"])))
             self.tbl_ogr.setItem(r, 2, QTableWidgetItem(str(o["ad_soyad"])))
             self.tbl_ogr.setItem(r, 3, QTableWidgetItem(str(o["durum"])))
+            harf = o.get("harf")
+            ort = o.get("ortalama_puan")
+            if harf:
+                sonuc_it = QTableWidgetItem(f"{ort} ({harf})")
+                gecti = harf not in ("FD", "FF")
+                sonuc_it.setBackground(QBrush(QColor(pal["basari_zemin"] if gecti else pal["hata_zemin"])))
+                sonuc_it.setForeground(QBrush(QColor(pal["basari_metin"] if gecti else pal["hata_metin"])))
+            else:
+                sonuc_it = QTableWidgetItem("—")
+            sonuc_it.setTextAlignment(Qt.AlignCenter)
+            self.tbl_ogr.setItem(r, 4, sonuc_it)
 
             w = QWidget()
             h = QHBoxLayout(w)
@@ -149,7 +163,7 @@ class OgretimUyesiPaneli(QWidget):
             btn_yok.clicked.connect(lambda _, x=kid: self.yoklama_gir(x, False))
             h.addWidget(btn_not)
             h.addWidget(btn_yok)
-            self.tbl_ogr.setCellWidget(r, 4, w)
+            self.tbl_ogr.setCellWidget(r, 5, w)
         self.tbl_ogr.setUpdatesEnabled(True)
 
         notlar = self.db.sorgula(
@@ -225,6 +239,10 @@ class OgretimUyesiPaneli(QWidget):
         secim, ok = QInputDialog.getItem(self, "Bileşen Seç", "Not girilecek bileşen:", adlar, 0, False)
         if not ok:
             return
+        gerekce = gerekce.strip()
+        if not gerekce:
+            QMessageBox.warning(self, "Gerekçe Gerekli", "Not silme işlemi için gerekçe yazmalısınız.")
+            return
         bilesen_id = bilesenler[adlar.index(secim)]["bilesen_id"]
         puan, ok2 = QInputDialog.getDouble(self, "Puan Gir", "Puan (0-100):", 80, 0, 100, 1)
         if not ok2:
@@ -239,8 +257,16 @@ class OgretimUyesiPaneli(QWidget):
         puan, ok = QInputDialog.getDouble(self, "Yeni Puan", "Düzeltilmiş Puan (0-100):", 85, 0, 100, 1)
         if not ok:
             return
+        gerekce = gerekce.strip()
+        if not gerekce:
+            QMessageBox.warning(self, "Gerekçe Gerekli", "Not silme işlemi için gerekçe yazmalısınız.")
+            return
         gerekce, ok2 = QInputDialog.getText(self, "Zorunlu Gerekçe", "Düzeltme gerekçesi (Denetim loguna yazılır):")
         if not ok2:
+            return
+        gerekce = gerekce.strip()
+        if not gerekce:
+            QMessageBox.warning(self, "Gerekçe Gerekli", "Not düzeltmesi için gerekçe yazmalısınız.")
             return
         try:
             self.db.calistir("SELECT fn_not_duzelt(%s::int, %s::int, %s::numeric, %s)", (kayit_id, bilesen_id, puan, gerekce))
@@ -256,6 +282,10 @@ class OgretimUyesiPaneli(QWidget):
             "Silme gerekçesini girin (denetim_log tablosuna yazılır ve yönetici tarafından geri alınabilir):",
         )
         if not ok:
+            return
+        gerekce = gerekce.strip()
+        if not gerekce:
+            QMessageBox.warning(self, "Gerekçe Gerekli", "Not silme işlemi için gerekçe yazmalısınız.")
             return
         try:
             self.db.calistir("SELECT fn_not_sil(%s::int, %s::int, %s)", (kayit_id, bilesen_id, gerekce))
@@ -292,6 +322,7 @@ class OgretimUyesiPaneli(QWidget):
             return
         try:
             r = self.db.calistir("SELECT * FROM fn_sonuclari_hesapla(%s)", (sube_id,))[0]
+            self.sube_yukle()
             QMessageBox.information(
                 self,
                 "Sonuçlar Hesaplandı ✔",
